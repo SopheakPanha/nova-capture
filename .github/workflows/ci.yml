@@ -1,0 +1,44 @@
+# Move this file to .github/workflows/ci.yml when you put the project on GitHub.
+# Runs on every push and pull request once the project is on GitHub.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    name: Typecheck, unit and integration tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Also downloads Electron and ffmpeg (see scripts/setup-binaries.js).
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  e2e:
+    name: End-to-end tests (Linux, virtual display)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # System libraries Electron needs on a bare Linux runner.
+      - run: npx playwright install-deps chromium
+      - run: npm run build
+      - run: xvfb-run -a -s "-screen 0 1920x1080x24" npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
