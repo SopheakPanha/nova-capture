@@ -26,10 +26,10 @@ function build(): void {
             : 'Preparing…'
 
   const menu = Menu.buildFromTemplate([
-    { label: 'Nova Capture', enabled: false },
+    { label: 'Orbicap', enabled: false },
     { label: status, enabled: false },
     { type: 'separator' },
-    { label: 'Show Nova Capture', click: () => showMain() },
+    { label: 'Show Orbicap', click: () => showMain() },
     active
       ? { label: 'Stop recording', accelerator: 'CommandOrControl+Shift+R', click: () => sendCommand('stop') }
       : { label: 'Start recording', accelerator: 'CommandOrControl+Shift+R', click: () => sendCommand('toggleRecord') },
@@ -43,7 +43,7 @@ function build(): void {
     { label: 'Quit', click: () => app.quit() }
   ])
   tray.setContextMenu(menu)
-  tray.setToolTip(`Nova Capture — ${status}`)
+  tray.setToolTip(`Orbicap — ${status}`)
 }
 
 export function createTray(onCommand: (cmd: ToolbarCommand | ShortcutAction) => void): Tray {

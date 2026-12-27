@@ -222,7 +222,7 @@ export function Library(): ReactElement {
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '64px 24px', borderRadius: 20, border: '1px dashed rgba(140,175,255,.2)', textAlign: 'center' }}>
           <Icon name="record" size={40} stroke={1.4} style={{ color: '#6FB1FF' }} />
           <div style={{ fontSize: 16, fontWeight: 600 }}>No recordings yet</div>
-          <div style={{ fontSize: 13, color: 'var(--muted)' }}>Recordings are saved to your Videos\Nova Capture folder and show up here.</div>
+          <div style={{ fontSize: 13, color: 'var(--muted)' }}>Recordings are saved to your Videos\Orbicap folder and show up here.</div>
           <button className="btn btn-primary t" onClick={() => go({ name: 'studio' })}>
             Open the Studio
           </button>

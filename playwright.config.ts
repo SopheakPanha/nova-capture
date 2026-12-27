@@ -1,4 +1,4 @@
-// End-to-end tests drive the real, built Nova Capture app: `npm run test:e2e`.
+// End-to-end tests drive the real, built Orbicap app: `npm run test:e2e`.
 // On Linux they need a display; CI runs them under xvfb-run.
 import { defineConfig } from '@playwright/test'
 

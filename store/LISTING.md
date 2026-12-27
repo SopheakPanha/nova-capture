@@ -16,7 +16,7 @@ Copy these into Partner Center. Everything here describes what version 1.0.0 rea
 
 ## Description
 
-Nova Capture records your screen and lets you tidy up the result in the same app.
+Orbicap records your screen and lets you tidy up the result in the same app.
 
 Record your whole screen, a single window or any area you draw. Add your microphone, the sound your PC is playing and your webcam, then place the webcam anywhere in the picture. When you stop, open the recording in the editor, cut out the parts you don't need and export it.
 
@@ -77,8 +77,8 @@ Category: utility. Answer **No** to violence, sexual content, language, drugs, g
 
 **Why the app needs `runFullTrust`:**
 
-> Nova Capture is a packaged Win32 desktop app built with Electron. It needs runFullTrust to run as a desktop program, capture the screen and system audio, register global keyboard shortcuts, show a tray icon, and run its bundled video encoder (ffmpeg.exe). It does not ask for administrator rights and installs no drivers or services.
+> Orbicap is a packaged Win32 desktop app built with Electron. It needs runFullTrust to run as a desktop program, capture the screen and system audio, register global keyboard shortcuts, show a tray icon, and run its bundled video encoder (ffmpeg.exe). It does not ask for administrator rights and installs no drivers or services.
 
 **Notes for certification:**
 
-> No account or internet connection is needed. To test: open the app, click New Recording, wait for the 3-second countdown, then click Stop on the floating toolbar. In the "Recording saved" window click Open in Editor, drag across the timeline, press Delete, then click Export Video. A microphone and webcam are optional. Closing the window keeps the app in the system tray; right-click the tray icon and choose Quit to exit. The app stays offline. Recordings are saved in Videos\Nova Capture.
+> No account or internet connection is needed. To test: open the app, click New Recording, wait for the 3-second countdown, then click Stop on the floating toolbar. In the "Recording saved" window click Open in Editor, drag across the timeline, press Delete, then click Export Video. A microphone and webcam are optional. Closing the window keeps the app in the system tray; right-click the tray icon and choose Quit to exit. The app stays offline. Recordings are saved in Videos\Orbicap.

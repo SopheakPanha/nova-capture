@@ -21,16 +21,16 @@ const dirs = [...new Set([...shipped, ...['react', 'react-dom', 'scheduler'].map
   .sort((a, b) => pkg(a).name.localeCompare(pkg(b).name))
 
 const parts = [
-  `Nova Capture: third-party software
+  `Orbicap: third-party software
 
-Nova Capture itself is released under the MIT License. It includes the open-source
+Orbicap itself is released under the MIT License. It includes the open-source
 software below, each under its own license.`,
 
   `${rule}
 FFmpeg 6.1.1 (GNU General Public License, version 3)
 ${rule}
 
-Nova Capture includes ffmpeg.exe, a separate program it runs to save, trim and export
+Orbicap includes ffmpeg.exe, a separate program it runs to save, trim and export
 videos. It is not modified. It includes libx264, libx265 and other GPL libraries.
 
   Build:        6.1.1-essentials_build by Gyan Doshi, https://www.gyan.dev/ffmpeg/builds/
@@ -48,7 +48,7 @@ ${rule}
 ${read(path.join(nm, 'electron/LICENSE'))}
 
 Electron includes Chromium and Node.js. Their licenses are in the file
-LICENSES.chromium.html, installed next to the Nova Capture program.`
+LICENSES.chromium.html, installed next to the Orbicap program.`
 ]
 
 for (const dir of dirs) {

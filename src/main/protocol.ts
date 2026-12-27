@@ -47,7 +47,7 @@ function stream(file: string, start?: number, end?: number): ReadableStream {
 }
 
 // Lets the Editor read pixels back from a recording (for its filmstrip) without the
-// canvas being marked "tainted". Only Nova Capture's own pages ever load this scheme.
+// canvas being marked "tainted". Only Orbicap's own pages ever load this scheme.
 const CORS = { 'Access-Control-Allow-Origin': '*' }
 
 /** Serves recordings and thumbnails with HTTP range support so <video> can seek. */

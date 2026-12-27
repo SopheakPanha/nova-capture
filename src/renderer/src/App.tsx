@@ -157,7 +157,7 @@ export function App(): ReactElement {
     <div className="app">
       <header className="titlebar">
         <Logo />
-        <span>Nova Capture</span>
+        <span>Orbicap</span>
       </header>
       <div className="body">
         <Sidebar />
@@ -239,7 +239,7 @@ export function App(): ReactElement {
       {shot > 0 && (
         <Toast key={shot} onDone={() => setShot(0)}>
           <Icon name="check" size={16} stroke={2.2} style={{ color: 'var(--green)' }} />
-          Screenshot saved to Pictures\Nova Capture
+          Screenshot saved to Pictures\Orbicap
         </Toast>
       )}
     </div>

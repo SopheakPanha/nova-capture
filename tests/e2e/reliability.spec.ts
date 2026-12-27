@@ -75,7 +75,7 @@ test('REGRESSION: opens and records when the save folder is not available', asyn
   await sleep(3000)
   await tb.getByRole('button', { name: 'Stop' }).click()
   await expect(l.win.getByRole('heading', { name: 'Recording saved' })).toBeVisible({ timeout: 30_000 })
-  expect(videosIn(path.join(videos, 'Nova Capture'))).toHaveLength(1)
+  expect(videosIn(path.join(videos, 'Orbicap'))).toHaveLength(1)
   await l.win.getByRole('button', { name: 'Close' }).click()
   await l.win.getByRole('button', { name: 'Choose another folder' }).click()
   await expect(l.win.getByRole('heading', { name: 'Output and Storage' })).toBeVisible()

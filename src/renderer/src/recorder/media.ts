@@ -6,7 +6,7 @@ export function describeMediaError(err: unknown, device: 'microphone' | 'webcam'
   if (device === 'screen') {
     if (name === 'NotAllowedError') return 'Windows blocked screen capture. Check that no other app is blocking it and try again.'
     if (name === 'NotFoundError' || name === 'AbortError') return 'That window or screen is no longer available. Pick another source in the Studio.'
-    return 'Screen capture could not start. Try another source or restart Nova Capture.'
+    return 'Screen capture could not start. Try another source or restart Orbicap.'
   }
   const label = device === 'webcam' ? 'Camera' : 'Microphone'
   if (name === 'NotAllowedError' || name === 'SecurityError')

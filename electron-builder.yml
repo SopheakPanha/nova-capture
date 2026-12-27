@@ -1,5 +1,5 @@
-appId: com.novacapture.app
-productName: Nova Capture
+appId: com.orbicap.app
+productName: Orbicap
 directories:
   buildResources: resources
   output: dist
@@ -16,17 +16,17 @@ win:
     - target: nsis
       arch: [x64]
   icon: resources/icon.ico
-  executableName: NovaCapture
+  executableName: Orbicap
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
-  shortcutName: Nova Capture
+  shortcutName: Orbicap
 # Microsoft Store package. The publisher details come from store/identity.json, so build it
 # with `npm run build:store` (or the "Store package" workflow on GitHub), not directly.
 appx:
-  applicationId: NovaCapture
-  displayName: Nova Capture
+  applicationId: Orbicap
+  displayName: Orbicap
   backgroundColor: '#080F1F'
   languages: [en-US]
   # Windows 10 version 2004: the first one that can keep the toolbar out of recordings.

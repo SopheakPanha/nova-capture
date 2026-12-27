@@ -89,7 +89,7 @@ export async function takeScreenshot(): Promise<string | null> {
   const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size })
   const src = sources.find((s) => s.display_id === String(display.id)) ?? sources[0]
   if (!src || src.thumbnail.isEmpty()) return null
-  const dir = path.join(app.getPath('pictures'), 'Nova Capture')
+  const dir = path.join(app.getPath('pictures'), 'Orbicap')
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, `Screenshot ${stamp()}.png`)
   fs.writeFileSync(file, src.thumbnail.toPNG())

@@ -14,7 +14,7 @@ const req = createRequire(__filename)
 const read = (p: string): string => fs.readFileSync(path.join(root, p), 'utf8')
 const pkg = JSON.parse(read('package.json')) as { version: string; description: string }
 const config = req('js-yaml').load(read('electron-builder.yml')) as { appx: Record<string, unknown>; win: { executableName: string }; files: string[]; productName: string }
-const good = { identityName: '12345Someone.NovaCapture', publisher: 'CN=1A2B3C4D-0000-1111-2222-333344445555', publisherDisplayName: 'Someone' }
+const good = { identityName: '12345Someone.Orbicap', publisher: 'CN=1A2B3C4D-0000-1111-2222-333344445555', publisherDisplayName: 'Someone' }
 
 describe('publisher details', () => {
   test('complete details pass', () => expect(identityProblems(good, '1.0.0')).toEqual([]))
@@ -24,7 +24,7 @@ describe('publisher details', () => {
   })
   test('mistyped values are caught', () => {
     expect(identityProblems({ ...good, publisher: '1A2B3C4D' }, '1.0.0')[0]).toMatch(/CN=/)
-    expect(identityProblems({ ...good, identityName: 'Nova Capture' }, '1.0.0')[0]).toMatch(/not valid/)
+    expect(identityProblems({ ...good, identityName: 'Orbi cap' }, '1.0.0')[0]).toMatch(/not valid/)
   })
   test('the Store refuses versions below 1.0.0', () => {
     expect(identityProblems(good, '0.9.0')[0]).toMatch(/1\.0\.0/)
@@ -59,7 +59,7 @@ describe('package manifest', () => {
     expect(xml).toContain(`Name="${good.identityName}"`)
     expect(xml).toContain(`Publisher="${good.publisher}"`)
     expect(xml).toContain(`Version="${pkg.version}.0"`)
-    expect(xml).toContain('Executable="app\\NovaCapture.exe"')
+    expect(xml).toContain('Executable="app\\Orbicap.exe"')
     for (const cap of ['runFullTrust', 'microphone', 'webcam']) expect(xml).toContain(`Name="${cap}"`)
     expect(xml.match(/Capability /g)).toHaveLength(3)
     expect(xml).not.toContain('${')
@@ -68,7 +68,7 @@ describe('package manifest', () => {
   test('startup is off by default and starts the real program', async () => {
     const tasks = [...(await manifest()).matchAll(/<desktop:Extension Category="windows.startupTask" Executable="([^"]+)"[\s\S]*?Enabled="(\w+)"/g)]
     expect(tasks).toHaveLength(1)
-    expect(tasks[0].slice(1)).toEqual(['app\\NovaCapture.exe', 'false'])
+    expect(tasks[0].slice(1)).toEqual(['app\\Orbicap.exe', 'false'])
   })
 })
 

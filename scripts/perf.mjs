@@ -1,4 +1,4 @@
-// Measures how much CPU and memory Nova Capture uses: idle, and while recording.
+// Measures how much CPU and memory Orbicap uses: idle, and while recording.
 //
 //   npm run perf                (builds first, then measures)
 //   node scripts/perf.mjs --seconds 20 --webcam --no-scene
@@ -33,7 +33,7 @@ const OUT = opt('json', '')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---------------------------------------------------------------------------
-// A moving full-screen scene, in its own process so it isn't counted as Nova Capture.
+// A moving full-screen scene, in its own process so it isn't counted as Orbicap.
 
 function startScene() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-scene-'))
@@ -179,7 +179,7 @@ async function main() {
     }
     await win.getByRole('heading', { name: 'Ready to Record?' }).waitFor({ timeout: 60_000 })
     await sleep(5000)
-    console.log(`Nova Capture — ${SECONDS}s samples${WEBCAM ? ', webcam on' : ''}${SCENE ? ', moving test scene' : ''}`)
+    console.log(`Orbicap — ${SECONDS}s samples${WEBCAM ? ', webcam on' : ''}${SCENE ? ', moving test scene' : ''}`)
 
     results.idleWindowOpen = await sample(app, 5)
     console.log(`  idle, window open: ${results.idleWindowOpen.cpuPercent}% CPU, ${results.idleWindowOpen.memoryMB} MB, ${results.idleWindowOpen.processes} processes`)
@@ -188,7 +188,7 @@ async function main() {
     results.recordingFromWindow = await recordOnce(app, videos, 'recording (started from the window)')
     await sleep(2000)
 
-    // Close the window: Nova keeps running in the tray.
+    // Close the window: Orbicap keeps running in the tray.
     await app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('#/home'))
       w?.close()

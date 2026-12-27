@@ -669,7 +669,7 @@ export function Studio(): ReactElement {
 
         <div className="notice info" style={{ alignItems: 'center', fontSize: 12 }}>
           <Icon name="check" size={14} stroke={2.4} style={{ color: 'var(--cyan)' }} />
-          {s.recording.rememberLast ? 'Your choices are remembered for next time.' : 'These choices reset when you restart Nova Capture.'}
+          {s.recording.rememberLast ? 'Your choices are remembered for next time.' : 'These choices reset when you restart Orbicap.'}
         </div>
       </aside>
     </div>

@@ -1,4 +1,4 @@
-// Builds the Microsoft Store package: dist/Nova Capture <version>.appx
+// Builds the Microsoft Store package: dist/Orbicap <version>.appx
 //
 //   npm run build:store
 //

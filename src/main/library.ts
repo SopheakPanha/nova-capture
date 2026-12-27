@@ -29,7 +29,7 @@ export const libraryEvents = new EventEmitter()
 
 // ---------------------------------------------------------------------------
 // The save folder. It can be missing (an unplugged USB drive) or refuse writes, and that
-// must never stop Nova Capture from opening or recording: a folder on this PC is used until
+// must never stop Orbicap from opening or recording: a folder on this PC is used until
 // the chosen one is back. The setting itself is left alone.
 
 /** How long to use the fallback before trying the chosen folder again. */
@@ -58,7 +58,7 @@ function usable(dir: string): boolean {
 }
 
 function pickFallback(wanted: string): string {
-  const options = [path.join(app.getPath('videos'), 'Nova Capture'), path.join(app.getPath('userData'), 'Recordings')]
+  const options = [path.join(app.getPath('videos'), 'Orbicap'), path.join(app.getPath('userData'), 'Recordings')]
   return options.find((d) => d !== wanted && usable(d)) ?? options[options.length - 1]
 }
 

@@ -14,7 +14,7 @@ const CATS: Array<{ k: CatKey; label: string; icon: IconName; desc: string }> = 
   { k: 'recording', label: 'Recording', icon: 'record', desc: 'Defaults for every new recording. The Studio remembers your last choices.' },
   { k: 'audio', label: 'Microphone and Audio', icon: 'mic', desc: 'Input devices, levels and processing.' },
   { k: 'webcam', label: 'Webcam', icon: 'camera', desc: 'Camera source and how the overlay looks.' },
-  { k: 'keys', label: 'Keyboard Shortcuts', icon: 'keyboard', desc: 'Global shortcuts work even when Nova Capture is minimized to the tray.' },
+  { k: 'keys', label: 'Keyboard Shortcuts', icon: 'keyboard', desc: 'Global shortcuts work even when Orbicap is minimized to the tray.' },
   { k: 'storage', label: 'Output and Storage', icon: 'drive', desc: 'Where recordings go and how they are encoded.' },
   { k: 'appearance', label: 'Appearance', icon: 'palette', desc: 'Accent color, transparency, motion and scale.' },
   { k: 'advanced', label: 'Advanced', icon: 'chip', desc: 'Diagnostics and reset.' },
@@ -131,7 +131,7 @@ export function SettingsScreen(): ReactElement {
           id: 'startup',
           cat: 'general',
           label: 'Launch at Windows startup',
-          desc: 'Turn Nova Capture on or off in Windows’ own list of startup apps.',
+          desc: 'Turn Orbicap on or off in Windows’ own list of startup apps.',
           control: (
             <button className="btn btn-sm t" onClick={() => window.nova.win.openExternal('ms-settings:startupapps')}>
               Open startup settings
@@ -139,7 +139,7 @@ export function SettingsScreen(): ReactElement {
           )
         }
       : { id: 'startup', cat: 'general', label: 'Launch at Windows startup', desc: 'Starts minimized in the system tray when you sign in.', control: sw('Launch at Windows startup', s.general.launchAtStartup, (v) => ({ general: { launchAtStartup: v } })) },
-    { id: 'tray', cat: 'general', label: 'Minimize to system tray on close', desc: 'Closing the window keeps Nova Capture running in the tray, ready for Ctrl+Shift+R.', control: sw('Minimize to system tray', s.general.minimizeToTray, (v) => ({ general: { minimizeToTray: v } })) },
+    { id: 'tray', cat: 'general', label: 'Minimize to system tray on close', desc: 'Closing the window keeps Orbicap running in the tray, ready for Ctrl+Shift+R.', control: sw('Minimize to system tray', s.general.minimizeToTray, (v) => ({ general: { minimizeToTray: v } })) },
     {
       id: 'toolbar',
       cat: 'general',
@@ -152,7 +152,7 @@ export function SettingsScreen(): ReactElement {
         </Select>
       )
     },
-    { id: 'hideMain', cat: 'general', label: 'Hide this window while recording', desc: 'Keeps Nova Capture out of your recording. It comes back when you stop.', control: sw('Hide window while recording', s.general.hideMainWhileRecording, (v) => ({ general: { hideMainWhileRecording: v } })) },
+    { id: 'hideMain', cat: 'general', label: 'Hide this window while recording', desc: 'Keeps Orbicap out of your recording. It comes back when you stop.', control: sw('Hide window while recording', s.general.hideMainWhileRecording, (v) => ({ general: { hideMainWhileRecording: v } })) },
 
     // Recording
     {
@@ -316,7 +316,7 @@ export function SettingsScreen(): ReactElement {
       desc: 'You can rename any recording from the Library.',
       control: (
         <Select label="File names" value={s.output.naming} onChange={(v) => update({ output: { naming: v as Settings['output']['naming'] } })} style={{ width: 260 }}>
-          <option value="datetime">Nova Capture 2026-10-15 22-30-05</option>
+          <option value="datetime">Orbicap 2026-10-15 22-30-05</option>
           <option value="source-datetime">Source name + date and time</option>
         </Select>
       )
@@ -418,12 +418,12 @@ export function SettingsScreen(): ReactElement {
     },
 
     // About
-    { id: 'version', cat: 'about', label: 'Nova Capture', desc: 'Screen recorder and editor for Windows.', control: <span className="num" style={{ fontSize: 13, color: 'var(--text-2)' }}>{info ? `Version ${info.version}` : ''}</span> },
+    { id: 'version', cat: 'about', label: 'Orbicap', desc: 'Screen recorder and editor for Windows.', control: <span className="num" style={{ fontSize: 13, color: 'var(--text-2)' }}>{info ? `Version ${info.version}` : ''}</span> },
     {
       id: 'privacy',
       cat: 'about',
       label: 'Privacy',
-      desc: 'Your recordings stay on this PC. Nova Capture has no account, no ads and no tracking, and never uploads anything. Your screen, microphone and webcam are only recorded when you start a recording; the Record screen shows a live preview.',
+      desc: 'Your recordings stay on this PC. Orbicap has no account, no ads and no tracking, and never uploads anything. Your screen, microphone and webcam are only recorded when you start a recording; the Record screen shows a live preview.',
       control: (
         <button className="btn btn-sm t" onClick={() => window.nova.win.openExternal(PRIVACY_URL)}>
           Privacy policy
@@ -445,7 +445,7 @@ export function SettingsScreen(): ReactElement {
       id: 'licenses',
       cat: 'about',
       label: 'Open-source licenses',
-      desc: 'Nova Capture uses ffmpeg (GPL), Electron, React and other open-source software.',
+      desc: 'Orbicap uses ffmpeg (GPL), Electron, React and other open-source software.',
       control: (
         <button className="btn btn-sm t" onClick={() => void window.nova.app.licenses().then(setLicenses)}>
           View licenses

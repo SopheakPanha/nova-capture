@@ -1,12 +1,15 @@
-# Nova Capture
+# Orbicap
 
 A futuristic Windows 11 screen recorder built with **Electron + React + TypeScript**.
 Record your full screen, a single window or a custom area, with microphone, system
 audio and a webcam overlay — then trim, cut and export in the built-in editor.
 
-![Nova Capture Studio: live preview with webcam overlay](docs/screenshots/record.webp)
+*Orbicap was called Nova Capture while it was being built. The repository keeps its old name so
+existing links still work.*
 
-![Nova Capture Editor: trim and cut on the timeline](docs/screenshots/editor.webp)
+![Orbicap Studio: live preview and recording settings](docs/screenshots/record.webp)
+
+![Orbicap Editor: trim and cut on the timeline](docs/screenshots/editor.webp)
 
 ---
 
@@ -32,7 +35,7 @@ You need **Node.js 20 or newer** (the LTS version is ideal).
    npm run dev
    ```
 
-   Nova Capture opens. Edits to files in `src/renderer` reload instantly; edits to
+   Orbicap opens. Edits to files in `src/renderer` reload instantly; edits to
    `src/main` restart the app automatically.
 
 > `npm install` also downloads the Electron and ffmpeg binaries. If that download fails,
@@ -45,7 +48,7 @@ You need **Node.js 20 or newer** (the LTS version is ideal).
 npm run build:win
 ```
 
-The installer appears in `dist\` as **Nova Capture Setup 1.0.0.exe**. It isn't
+The installer appears in `dist\` as **Orbicap Setup 1.0.0.exe**. It isn't
 code-signed, so Windows SmartScreen will warn the first time — choose
 **More info → Run anyway**. If your PC uses **Smart App Control**, it may block this unsigned
 installer completely. The Microsoft Store version doesn't have that problem.
@@ -57,13 +60,13 @@ workflow on GitHub (Actions › Store package › Run workflow) and download the
 PC with Developer Mode on, `npm run build:store` makes the same file. The full checklist is in
 [store/RELEASE.md](store/RELEASE.md), and the Store text is in [store/LISTING.md](store/LISTING.md).
 
-## 3. Using Nova Capture
+## 3. Using Orbicap
 
 | Action | How |
 | --- | --- |
 | Start / stop recording | **New Recording** on Home, the red button in the Studio, or **Ctrl+Shift+R** from anywhere |
 | Pause / resume | Toolbar pause button or **Ctrl+Shift+P** |
-| Screenshot | Toolbar camera button or **Ctrl+Shift+S** (saved to `Pictures\Nova Capture`) |
+| Screenshot | Toolbar camera button or **Ctrl+Shift+S** (saved to `Pictures\Orbicap`) |
 | Mute mic / toggle webcam | Toolbar buttons, **Ctrl+Shift+M** / **Ctrl+Shift+W** |
 | Show / hide the floating toolbar | **Ctrl+Shift+H** |
 | Move the webcam overlay | Drag it in the Studio preview; drag the blue dot to resize |
@@ -87,19 +90,19 @@ Edits are **saved automatically** as you make them and are still there when you 
 recordings with saved edits show an **Edited** badge in the Library. The recording file itself is
 never changed; only an export applies the edits. **Reset** goes back to the original (and can be undone).
 
-Recordings are saved to `Videos\Nova Capture` (changeable in Settings → Output and Storage).
+Recordings are saved to `Videos\Orbicap` (changeable in Settings → Output and Storage).
 Editor exports go into an `Exports` folder inside it.
 
-Closing the window keeps Nova Capture running in the **system tray** (turn this off in
+Closing the window keeps Orbicap running in the **system tray** (turn this off in
 Settings → General). Right-click the tray icon for quick actions or **Quit**. In the tray, the
-window is closed completely, so Nova Capture uses very little memory until you open it again.
+window is closed completely, so Orbicap uses very little memory until you open it again.
 
 **Your recordings are safe.** Quitting while recording saves the recording first. If the app
 crashes, the PC loses power or Windows shuts down mid-recording, the unfinished file is
-recovered the next time Nova Capture starts and appears in the Library as
+recovered the next time Orbicap starts and appears in the Library as
 "Recovered recording …". When your drive has less than 2 GB free the toolbar warns you, and at
 500 MB the recording stops and saves itself. If the save folder isn't available (say, an
-unplugged USB drive), recordings go to `Videos\Nova Capture` until it's back.
+unplugged USB drive), recordings go to `Videos\Orbicap` until it's back.
 
 **Your recordings are private.** They stay on your PC. The app makes no internet connections
 at all, and a test checks that. See the [privacy policy](docs/privacy.html).
@@ -117,7 +120,8 @@ src/
     library.ts       Saving recordings to disk, metadata, thumbnails, rename/delete
     ffmpeg.ts        Remux, probe, thumbnails, waveform peaks, export commands
     protocol.ts      nova-media:// — streams recordings to the <video> player with seeking
-    settings.ts      Settings stored in %APPDATA%\Nova Capture\settings.json
+    formerName.ts    Carries settings over from the app's old name
+    settings.ts      Settings stored in %APPDATA%\Orbicap\settings.json
     tray.ts, shortcuts.ts, log.ts
   preload/         The safe bridge (window.nova) between the UI and the main process
   renderer/src/    The React UI
@@ -168,7 +172,7 @@ priority. `npm run perf` measures CPU and memory, idle and while recording.
   from the Editor.
 - **Quality** — Standard / High / Max set the bitrate relative to resolution and frame rate.
 - **Remember last-used settings** — when on, the Studio reopens exactly as you left it.
-- **Diagnostic logging** — writes `%APPDATA%\Nova Capture\logs\nova-capture.log`.
+- **Diagnostic logging** — writes `%APPDATA%\Orbicap\logs\orbicap.log`.
 
 ## 6. Not built yet
 
@@ -212,8 +216,8 @@ end-to-end tests on Linux, for every push and pull request.
 - Microphone/camera blocked in Windows Privacy settings shows the right message
 - Shortcuts work from other apps, and a clash with another app is reported
 - A 1-hour recording and a 4K 60 FPS recording (watch for dropped frames)
-- Recording a full-screen game: the game's frame rate with and without Nova Capture recording
-  (run `npm run perf -- --no-scene` while the game runs to see Nova's own CPU and memory)
+- Recording a full-screen game: the game's frame rate with and without Orbicap recording
+  (run `npm run perf -- --no-scene` while the game runs to see Orbicap's own CPU and memory)
 - Sleep and resume during a recording, and a nearly full disk
 - Installer: SmartScreen prompt, launch at startup, uninstall
 

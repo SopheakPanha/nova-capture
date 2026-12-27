@@ -51,7 +51,7 @@ export function createMainWindow(opts: { show: boolean } = { show: true }): Brow
     minWidth: Math.min(960, work.width),
     minHeight: Math.min(560, work.height),
     show: false,
-    title: 'Nova Capture',
+    title: 'Orbicap',
     backgroundColor: '#080F1F',
     icon: resourcePath('icon.png'),
     titleBarStyle: 'hidden',
@@ -89,7 +89,7 @@ export function showMain(): void {
 
 // ---------------------------------------------------------------------------
 // Recorder: a hidden window with no visible page that runs the recording engine.
-// It exists only while recording, so idle Nova Capture uses no memory for it and every
+// It exists only while recording, so idle Orbicap uses no memory for it and every
 // recording starts with a fresh, small process.
 
 let recorderWin: BrowserWindow | null = null
@@ -103,7 +103,7 @@ export function createRecorderWindow(): BrowserWindow {
     show: false,
     skipTaskbar: true,
     focusable: false,
-    title: 'Nova Capture recorder',
+    title: 'Orbicap recorder',
     webPreferences: { ...webPreferences(false), autoplayPolicy: 'no-user-gesture-required' }
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -148,7 +148,7 @@ export function createToolbarWindow(): BrowserWindow {
     alwaysOnTop: true,
     hasShadow: false,
     show: false,
-    title: 'Nova Capture toolbar',
+    title: 'Orbicap toolbar',
     backgroundColor: '#00000000',
     // It must keep updating while other apps (a game) are in front.
     webPreferences: webPreferences(false)

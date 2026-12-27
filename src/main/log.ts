@@ -13,7 +13,7 @@ function out(): fs.WriteStream | null {
   if (!getSettings().advanced.logging) return null
   if (!stream) {
     fs.mkdirSync(logDir(), { recursive: true })
-    stream = fs.createWriteStream(path.join(logDir(), 'nova-capture.log'), { flags: 'a' })
+    stream = fs.createWriteStream(path.join(logDir(), 'orbicap.log'), { flags: 'a' })
   }
   return stream
 }

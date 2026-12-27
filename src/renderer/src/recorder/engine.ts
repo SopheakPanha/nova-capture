@@ -149,7 +149,7 @@ class RecorderEngine {
       const s = await window.nova.settings.get()
       this.settings = s
       this.set({ fps: s.capture.fps })
-      if (!Compositor.supported()) throw new Error('This version of Nova Capture cannot composite video. Please update Electron.')
+      if (!Compositor.supported()) throw new Error('This version of Orbicap cannot composite video. Please update Electron.')
 
       const resolved = await resolveSource(s)
       if ('error' in resolved) throw new Error(resolved.error)
@@ -310,7 +310,7 @@ class RecorderEngine {
     if (!this.output || !this.compositor) return
     const { rawExtension: rawExt, extension: ext } = extensionsFor(this.mime)
     const label = this.state.sourceLabel || 'Screen'
-    const title = s.output.naming === 'source-datetime' ? `${label} ${stamp()}` : `Nova Capture ${stamp()}`
+    const title = s.output.naming === 'source-datetime' ? `${label} ${stamp()}` : `Orbicap ${stamp()}`
     const { token } = await window.nova.files.begin({
       title,
       rawExtension: rawExt,
@@ -347,7 +347,7 @@ class RecorderEngine {
           this.writeError = err
           window.nova.log('error', `write failed: ${String(err)}`)
           // Stop right away: carrying on would only record video that can't be kept.
-          void this.stop('Recording stopped because Nova Capture could no longer write to your save folder. Everything up to that point is saved.')
+          void this.stop('Recording stopped because Orbicap could no longer write to your save folder. Everything up to that point is saved.')
         })
     }
     rec.onerror = () => void this.stop('Recording stopped because the video encoder had a problem. Everything up to that point is saved.')
@@ -431,7 +431,7 @@ class RecorderEngine {
       this.set({ ...IDLE_STATE, lastSaved: saved, notice })
     } catch (err) {
       // Never delete a recording because of an error. The unfinished file stays in the save
-      // folder, and Nova Capture tries to recover it the next time it starts.
+      // folder, and Orbicap tries to recover it the next time it starts.
       const msg = errorMessage(err)
       window.nova.log('error', `saving failed: ${msg}`)
       window.nova.win.showMain()
@@ -442,7 +442,7 @@ class RecorderEngine {
         error:
           msg === 'Nothing was recorded.'
             ? msg
-            : 'Nova Capture could not finish saving. The recording was not deleted: check that your save folder is connected and has free space, then restart Nova Capture to recover it.'
+            : 'Orbicap could not finish saving. The recording was not deleted: check that your save folder is connected and has free space, then restart Orbicap to recover it.'
       })
     }
   }

@@ -48,7 +48,7 @@ export function defaultSettings(): Settings {
       rememberLast: true
     },
     output: {
-      folder: path.join(app.getPath('videos'), 'Nova Capture'),
+      folder: path.join(app.getPath('videos'), 'Orbicap'),
       container: 'auto',
       quality: 'high',
       naming: 'datetime'

@@ -1,6 +1,6 @@
 {
-  "name": "nova-capture",
-  "productName": "Nova Capture",
+  "name": "orbicap",
+  "productName": "Orbicap",
   "version": "1.0.0",
   "description": "Record your screen, a window or an area with microphone, system audio and webcam, then trim and export.",
   "main": "./out/main/index.js",

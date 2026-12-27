@@ -1,4 +1,4 @@
-# Release plan: Nova Capture 1.0.0
+# Release plan: Orbicap 1.0.0
 
 Target: **Tuesday, February 2, 2027**. The date depends on step 4: if testing finds a bug that
 loses recordings, move it.
@@ -17,12 +17,12 @@ loses recordings, move it.
 ## 2. Set up (you, by January 3)
 
 - [ ] `npm install`, then `npm run dev`: make a few recordings and check everything still works
-- [ ] Turn on the Store build: `copy store\store-package.yml .github\workflows\store-package.yml`
+- [x] Turn on the Store build: `copy store\store-package.yml .github\workflows\store-package.yml`
 - [ ] Commit and push to GitHub. Check that the CI run is green
 - [ ] GitHub › Settings › Pages › Deploy from a branch › `main`, folder `/docs`. The repository must be public
 - [ ] Open https://sopheakpanha.github.io/nova-capture/privacy.html and read it. It's your promise to users
-- [ ] Create a free individual developer account, using a personal Microsoft account: https://learn.microsoft.com/windows/apps/get-started/sign-up
-- [ ] Reserve the name "Nova Capture" (have a second choice ready)
+- [x] Create a free individual developer account, using a personal Microsoft account: https://learn.microsoft.com/windows/apps/get-started/sign-up
+- [ ] Reserve the name "Orbicap" ("Nova Capture" was already taken)
 - [ ] Partner Center › Product management › Product identity: copy the three values into `store/identity.json`
 
 ## 3. Private release (January 4 to 8)
@@ -41,11 +41,11 @@ Install from the Store, not with `npm run dev`. These need real Windows hardware
 - [ ] Microphone, webcam and system audio all record, and stay in sync after 10 minutes
 - [ ] The floating toolbar does **not** appear in the recording
 - [ ] Custom area: records the right part of the screen, with no frame or black picture
-- [ ] A real game: note its frame rate with and without Nova Capture recording
+- [ ] A real game: note its frame rate with and without Orbicap recording
 - [ ] A one-hour recording saves and opens in the Editor
-- [ ] Unplug a USB drive while recording to it. Nova Capture stays open, and the recording is
+- [ ] Unplug a USB drive while recording to it. Orbicap stays open, and the recording is
       recovered after you plug it back in and restart
-- [ ] Windows Settings › Apps › Startup lists Nova Capture, off, and turning it on works
+- [ ] Windows Settings › Apps › Startup lists Orbicap, off, and turning it on works
 - [ ] Two monitors, and a laptop at 125% or 150% scaling
 - [ ] Shortcuts work while another app is in front
 - [ ] Uninstalling removes the app and leaves the recordings

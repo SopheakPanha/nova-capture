@@ -58,12 +58,13 @@ import {
   showMain
 } from './windows'
 import { createTray } from './tray'
+import { carryOverSettings } from './formerName'
 import { getRecorderState, isRecorderActive, onRecorderState, recorderCommand, registerRecorderIpc } from './recorder'
 import { registerShortcuts, setShortcutHandler, shortcutStatus, suspendShortcuts } from './shortcuts'
 
 registerSchemePrivileges()
 
-// Nova Capture works entirely on this PC, and this enforces it: the app itself can't look up
+// Orbicap works entirely on this PC, and this enforces it: the app itself can't look up
 // any internet address (links open in your browser instead). The privacy policy relies on it.
 // tests/e2e/privacy.spec.ts checks it. The dev server (npm run dev) is on this PC too.
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1')
@@ -82,7 +83,7 @@ else app.on('second-instance', () => showMain())
 
 /** Installed from the Microsoft Store: Windows then manages the app's identity, startup and updates. */
 const isStoreBuild = !!process.windowsStore
-if (process.platform === 'win32' && !isStoreBuild) app.setAppUserModelId('com.novacapture.app')
+if (process.platform === 'win32' && !isStoreBuild) app.setAppUserModelId('com.orbicap.app')
 
 let quitting = false
 
@@ -121,7 +122,7 @@ function applySettingsEffects(next: Settings, prev?: Settings): void {
 function registerIpc(): void {
   ipcMain.handle(IPC.appInfo, (): AppInfo => ({ version: app.getVersion(), store: isStoreBuild }))
   ipcMain.handle(IPC.appLicenses, () =>
-    fs.promises.readFile(resourcePath('THIRD-PARTY-NOTICES.txt'), 'utf8').catch(() => 'The license file is missing from this copy of Nova Capture.')
+    fs.promises.readFile(resourcePath('THIRD-PARTY-NOTICES.txt'), 'utf8').catch(() => 'The license file is missing from this copy of Orbicap.')
   )
   ipcMain.handle(IPC.settingsGet, () => getSettings())
   ipcMain.handle(IPC.settingsSet, (_e, patch: DeepPartial<Settings>) => updateSettings(patch))
@@ -264,7 +265,10 @@ function startExport(sender: Electron.WebContents, opts: ExportOptions): { jobId
 // App lifecycle
 
 if (isPrimaryInstance) app.whenReady().then(() => {
+  // Skipped for tests, which use a throwaway profile.
+  const carriedOver = !process.env.NOVA_USER_DATA && carryOverSettings(app.getPath('appData'), app.getPath('userData'))
   const settings = loadSettings()
+  if (carriedOver) log('info', 'carried over settings from the app\'s former name')
   // Chromium's spell checker downloads dictionaries from Google in the background. It isn't used.
   session.defaultSession.setSpellCheckerLanguages([])
   session.defaultSession.setSpellCheckerEnabled(false)
@@ -295,7 +299,7 @@ if (isPrimaryInstance) app.whenReady().then(() => {
   // Rescue recordings left unfinished by a crash, power loss or forced shutdown.
   void recoverOrphans().then((n) => n && log('info', `recovered ${n} unfinished recording(s)`))
 
-  // Closing the window to the tray destroys it, so a tray-only Nova Capture uses as
+  // Closing the window to the tray destroys it, so a tray-only Orbicap uses as
   // little memory as possible. It's recreated (in a moment) when you open it again.
   onMainWindow((win) => {
     win.on('closed', () => {
@@ -310,11 +314,11 @@ if (isPrimaryInstance) app.whenReady().then(() => {
 }).catch((err) => {
   // Never fail silently: say what went wrong instead of just not opening.
   log('error', `startup failed: ${String(err)}`)
-  dialog.showErrorBox('Nova Capture could not start', String(err instanceof Error ? err.message : err))
+  dialog.showErrorBox('Orbicap could not start', String(err instanceof Error ? err.message : err))
   app.exit(1)
 })
 
-// Our windows only ever show Nova Capture's own pages.
+// Our windows only ever show Orbicap's own pages.
 app.on('web-contents-created', (_e, contents) => {
   contents.on('will-navigate', (e, url) => {
     const devUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
@@ -340,7 +344,7 @@ app.on('will-quit', () => {
   // Unfinished recordings are left on disk on purpose; recoverOrphans() rescues them next start.
 })
 
-// Nova Capture keeps running in the tray when its windows are closed; quitting is explicit.
+// Orbicap keeps running in the tray when its windows are closed; quitting is explicit.
 app.on('window-all-closed', () => {
   if (!getSettings().general.minimizeToTray && !isRecorderActive() && !getMainWindow()) app.quit()
 })

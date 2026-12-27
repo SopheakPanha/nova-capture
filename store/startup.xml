@@ -1,5 +1,5 @@
 
-        <!-- Adds Nova Capture to Windows' own list of startup apps, switched off until the user turns it on. -->
-        <desktop:Extension Category="windows.startupTask" Executable="app\NovaCapture.exe" EntryPoint="Windows.FullTrustApplication">
-          <desktop:StartupTask TaskId="NovaCaptureStartup" Enabled="false" DisplayName="Nova Capture" />
+        <!-- Adds Orbicap to Windows' own list of startup apps, switched off until the user turns it on. -->
+        <desktop:Extension Category="windows.startupTask" Executable="app\Orbicap.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="OrbicapStartup" Enabled="false" DisplayName="Orbicap" />
         </desktop:Extension>

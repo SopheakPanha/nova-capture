@@ -31,7 +31,7 @@ export function installMock(): void {
     webcam: { enabled: true, deviceId: '', resolution: '720p', shape: 'circle', mirror: true, x: 78, y: 62, size: 17 },
     general: { launchAtStartup: false, minimizeToTray: true, toolbar: 'recording', hideMainWhileRecording: true },
     recording: { hideToolbarFromCapture: true, rememberLast: true },
-    output: { folder: 'C:\\Users\\You\\Videos\\Nova Capture', container: 'webm-vp9', quality: 'high', naming: 'datetime' },
+    output: { folder: 'C:\\Users\\You\\Videos\\Orbicap', container: 'webm-vp9', quality: 'high', naming: 'datetime' },
     appearance: { accent: '#1677FF', transparency: true, reduceMotion: false, compactToolbar: false, zoom: 1 },
     shortcuts: {
       toggleRecord: 'CommandOrControl+Shift+R',
