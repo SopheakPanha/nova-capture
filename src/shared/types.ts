@@ -140,7 +140,10 @@ export interface EditState {
 }
 
 export interface StorageInfo {
+  /** Where recordings are being saved right now. */
   folder: string
+  /** The folder chosen in Settings, when it can't be used (e.g. an unplugged drive); otherwise null. */
+  unavailable: string | null
   freeBytes: number
   totalBytes: number
   recordingsBytes: number
@@ -163,6 +166,12 @@ export interface RecorderState {
   fps: number
   bytesWritten: number
   error: string | null
+  /** Heading for `error`, e.g. "Recording stopped". Null means it couldn't start. */
+  errorTitle: string | null
+  /** Why a saved recording ended early, shown with "Recording saved". */
+  notice: string | null
+  /** The drive is getting full; recording stops itself before it runs out. */
+  lowSpace: boolean
   /** Non-fatal problem, e.g. the webcam is busy. Recording continues without it. */
   warning: string | null
   lastSaved: Recording | null
@@ -184,6 +193,9 @@ export const IDLE_STATE: RecorderState = {
   fps: 60,
   bytesWritten: 0,
   error: null,
+  errorTitle: null,
+  notice: null,
+  lowSpace: false,
   warning: null,
   lastSaved: null,
   screenshotAt: 0
@@ -215,6 +227,13 @@ export interface BeginRecordingInfo {
   fps: number
 }
 
+/** Result of writing one piece of a recording: total size so far, and how full the drive is. */
+export interface AppendResult {
+  bytes: number
+  /** 'low' shows a warning; 'full' means stop and save now. */
+  space: 'ok' | 'low' | 'full'
+}
+
 export interface ExportOptions {
   id: string
   /** Kept segments in seconds, in order. */
@@ -233,8 +252,19 @@ export interface ExportProgress {
   outputPath: string | null
 }
 
+export interface AppInfo {
+  version: string
+  /** True when installed from the Microsoft Store, where Windows manages startup and updates. */
+  store: boolean
+}
+
 export interface NovaApi {
   platform: string
+  app: {
+    info(): Promise<AppInfo>
+    /** Licenses of ffmpeg and the other open-source parts, as plain text. */
+    licenses(): Promise<string>
+  }
   settings: {
     get(): Promise<Settings>
     set(patch: DeepPartial<Settings>): Promise<Settings>
@@ -254,7 +284,7 @@ export interface NovaApi {
   }
   files: {
     begin(info: BeginRecordingInfo): Promise<{ token: string }>
-    append(token: string, chunk: ArrayBuffer): Promise<number>
+    append(token: string, chunk: ArrayBuffer): Promise<AppendResult>
     finish(token: string, durationSec: number): Promise<Recording>
     abort(token: string): Promise<void>
   }
@@ -308,6 +338,8 @@ export interface NovaApi {
 }
 
 export const IPC = {
+  appInfo: 'app:info',
+  appLicenses: 'app:licenses',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
   settingsReset: 'settings:reset',

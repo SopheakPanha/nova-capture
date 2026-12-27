@@ -111,3 +111,14 @@ describe('saving', () => {
     expect(onDisk()).toEqual(settings.defaultSettings())
   })
 })
+
+test('new users start with the webcam off and the microphone on', () => {
+  const d = settings.defaultSettings()
+  expect(d.webcam.enabled).toBe(false)
+  expect(d.audio.micEnabled).toBe(true)
+})
+
+test('someone who already uses the webcam keeps it on after updating', () => {
+  write(JSON.stringify({ version: 2, webcam: { enabled: true } }))
+  expect(settings.loadSettings().webcam.enabled).toBe(true)
+})

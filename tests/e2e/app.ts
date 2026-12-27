@@ -25,6 +25,10 @@ export interface LaunchOptions {
   settings?: Record<string, unknown>
   /** Use Chromium's fake camera and microphone. */
   fakeDevices?: boolean
+  /** Use this instead of your real Videos folder. */
+  videosFolder?: string
+  /** Extra command-line switches. */
+  args?: string[]
   /** Reuse an existing profile folder (to test what happens on the next start). */
   profile?: string
 }
@@ -68,8 +72,8 @@ export async function launch(opts: LaunchOptions = {}): Promise<Launched> {
     : newProfile(opts.settings)
   const app = await _electron.launch({
     executablePath: ELECTRON,
-    args: electronArgs(opts.fakeDevices),
-    env: { ...process.env, NOVA_USER_DATA: profile } as Record<string, string>,
+    args: [...electronArgs(opts.fakeDevices), ...(opts.args ?? [])],
+    env: { ...process.env, NOVA_USER_DATA: profile, ...(opts.videosFolder ? { NOVA_VIDEOS: opts.videosFolder } : {}) } as Record<string, string>,
     timeout: 60_000
   })
   const win = await mainWindow(app)

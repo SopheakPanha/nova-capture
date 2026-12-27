@@ -4,7 +4,7 @@
 //
 // Keeping the engine out of the main window means the main window can be closed to the
 // tray (freeing its memory) or throttled while you play, without touching the recording.
-import { ipcMain } from 'electron'
+import { ipcMain, powerSaveBlocker } from 'electron'
 import { IDLE_STATE, IPC, type RecorderCommand, type RecorderState } from '@shared/types'
 import {
   createRecorderWindow,
@@ -57,9 +57,20 @@ function setState(next: RecorderState): void {
   const main = getMainWindow()
   if (main && (main.isVisible() || !onlyTicked(prev, next))) main.webContents.send(IPC.recState, next)
   updateTray(next)
+  keepAwake(['countdown', 'recording', 'saving'].includes(next.phase))
   for (const l of listeners) l(next)
   if (isRecorderActive()) cancelClose()
   else scheduleClose()
+}
+
+/** While recording, the PC doesn't sleep and the screen doesn't turn off (which would record black). */
+let awake: number | null = null
+function keepAwake(on: boolean): void {
+  if (on && awake === null) awake = powerSaveBlocker.start('prevent-display-sleep')
+  else if (!on && awake !== null) {
+    powerSaveBlocker.stop(awake)
+    awake = null
+  }
 }
 
 function cancelClose(): void {
@@ -126,6 +137,7 @@ async function onEngineGone(webContentsId: number, reason: string): Promise<void
   setState({
     ...IDLE_STATE,
     phase: 'error',
+    errorTitle: 'Recording stopped',
     error: n
       ? 'Recording stopped unexpectedly. What was recorded until then is saved in your Library.'
       : 'Recording stopped unexpectedly. Please try again.'

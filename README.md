@@ -45,9 +45,17 @@ You need **Node.js 20 or newer** (the LTS version is ideal).
 npm run build:win
 ```
 
-The installer appears in `dist\` as **Nova Capture Setup 0.2.0.exe**. It isn't
+The installer appears in `dist\` as **Nova Capture Setup 1.0.0.exe**. It isn't
 code-signed, so Windows SmartScreen will warn the first time — choose
-**More info → Run anyway**.
+**More info → Run anyway**. If your PC uses **Smart App Control**, it may block this unsigned
+installer completely. The Microsoft Store version doesn't have that problem.
+
+### Microsoft Store package
+
+Fill in `store/identity.json` with the values from Partner Center, then run the **Store package**
+workflow on GitHub (Actions › Store package › Run workflow) and download the `.appx`. On a Windows
+PC with Developer Mode on, `npm run build:store` makes the same file. The full checklist is in
+[store/RELEASE.md](store/RELEASE.md), and the Store text is in [store/LISTING.md](store/LISTING.md).
 
 ## 3. Using Nova Capture
 
@@ -89,7 +97,12 @@ window is closed completely, so Nova Capture uses very little memory until you o
 **Your recordings are safe.** Quitting while recording saves the recording first. If the app
 crashes, the PC loses power or Windows shuts down mid-recording, the unfinished file is
 recovered the next time Nova Capture starts and appears in the Library as
-"Recovered recording …".
+"Recovered recording …". When your drive has less than 2 GB free the toolbar warns you, and at
+500 MB the recording stops and saves itself. If the save folder isn't available (say, an
+unplugged USB drive), recordings go to `Videos\Nova Capture` until it's back.
+
+**Your recordings are private.** They stay on your PC. The app makes no internet connections
+at all, and a test checks that. See the [privacy policy](docs/privacy.html).
 
 ## 4. How it works
 
@@ -100,6 +113,7 @@ src/
     windows.ts       Main window, recorder window, floating toolbar, area picker
     recorder.ts      Starts the recorder window when needed and routes commands to it
     capture.ts       Screen/window sources, screenshot, system-audio loopback
+    space.ts         Free disk space: when to warn and when to stop
     library.ts       Saving recordings to disk, metadata, thumbnails, rename/delete
     ffmpeg.ts        Remux, probe, thumbnails, waveform peaks, export commands
     protocol.ts      nova-media:// — streams recordings to the <video> player with seeking
@@ -118,6 +132,9 @@ src/
       codecs.ts        Picks the recording format (hardware H.264 first)
   shared/          Types and helpers used by both sides
     edit.ts          The Editor's model: trim points and cuts
+    links.ts         Web addresses of the privacy policy and help pages
+store/           Microsoft Store: publisher details, listing text, screenshots, release plan
+docs/            The website and privacy policy (GitHub Pages)
 ```
 
 **Recording pipeline.** The Studio picks a source with Electron's `desktopCapturer`.
@@ -181,12 +198,12 @@ settings loading (including a corrupted `settings.json` and upgrading old settin
 **End-to-end tests** (`tests/e2e`) launch the real app against a throwaway profile, so your own
 settings and recordings are never touched. They cover: record → pause → stop → Editor → trim,
 drag-select and cut → export → edits still there after leaving, Reset and undo; rename in the Library; quitting mid-recording; a second launch; crash recovery;
+a drive filling up, writes failing mid-recording and a missing save folder; no internet requests;
 custom area with fake webcam and microphone; the area picker; and the toolbar window size.
 While they run, windows will appear and record your screen — leave the PC alone for a minute.
 
-**CI.** `github-ci.yml` is a ready-made GitHub Actions workflow. When you put the project on
-GitHub, move it to `.github\workflows\ci.yml`; it then runs the type check and `npm test` on
-Windows, and the end-to-end tests on Linux, for every push and pull request.
+**CI.** `.github/workflows/ci.yml` runs the type check and `npm test` on Windows, and the
+end-to-end tests on Linux, for every push and pull request.
 
 **Still check by hand before a release** (these need real Windows hardware):
 - System audio is recorded and in sync
@@ -207,6 +224,8 @@ Windows, and the end-to-end tests on Linux, for every push and pull request.
 | `npm run dev` | Run the app with hot reload |
 | `npm run build` | Type-check and build to `out\` |
 | `npm run build:win` | Build a Windows installer to `dist\` |
+| `npm run build:store` | Build the Microsoft Store package to `dist\` (Windows only) |
+| `npm run notices` | Rewrite the open-source license list after updating packages |
 | `npm run typecheck` | Type-check main, renderer and test code |
 | `npm test` | Unit + integration tests |
 | `npm run test:e2e` | End-to-end tests against the built app |

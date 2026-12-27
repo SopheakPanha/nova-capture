@@ -9,6 +9,10 @@ function listen<T extends unknown[]>(channel: string, cb: (...args: T) => void):
 
 const api: NovaApi = {
   platform: process.platform,
+  app: {
+    info: () => ipcRenderer.invoke(IPC.appInfo),
+    licenses: () => ipcRenderer.invoke(IPC.appLicenses)
+  },
   settings: {
     get: () => ipcRenderer.invoke(IPC.settingsGet),
     set: (patch) => ipcRenderer.invoke(IPC.settingsSet, patch),

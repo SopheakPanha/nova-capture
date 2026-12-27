@@ -1,5 +1,6 @@
 // Saving, recovering, renaming and deleting recordings, against real files and the real bundled ffmpeg.
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { BeginRecordingInfo } from '@shared/types'
@@ -18,7 +19,8 @@ vi.mock('electron', async () => {
 })
 
 const lib = await import('../../src/main/library')
-const { getSettings } = await import('../../src/main/settings')
+const { getSettings, updateSettings } = await import('../../src/main/settings')
+const home = getSettings().output.folder
 const { probe } = await import('../../src/main/ffmpeg')
 
 const folder = (): string => getSettings().output.folder
@@ -42,6 +44,9 @@ async function record(buf: Buffer, o: Partial<BeginRecordingInfo> = {}, duration
 }
 
 beforeEach(() => {
+  vi.restoreAllMocks()
+  updateSettings({ output: { folder: home } })
+  lib.resetFolderState()
   // Each test starts with an empty recordings folder.
   fs.rmSync(folder(), { recursive: true, force: true })
 })
@@ -292,5 +297,123 @@ describe('when the recorder stops unexpectedly', () => {
     const list = await lib.listRecordings()
     expect(list).toHaveLength(1)
     expect(list[0].title).toMatch(/^Recovered recording /)
+  })
+})
+
+/** Pretends the drive has this much free space. */
+const setFree = (bytes: number): void => {
+  vi.spyOn(fsp, 'statfs').mockResolvedValue({ bavail: bytes, bsize: 1, blocks: 1e12 } as never)
+}
+
+describe('when the drive fills up', () => {
+  test('each chunk reports how full the drive is', async () => {
+    const buf = sampleVideo('vp9')
+    const { token } = await lib.beginRecording(info())
+    expect((await lib.appendChunk(token, chunk(buf, 0, 1000))).space).toBe('ok')
+    setFree(1.5e9)
+    expect((await lib.appendChunk(token, chunk(buf, 1000, 2000))).space).toBe('low')
+    setFree(400e6)
+    expect(await lib.appendChunk(token, chunk(buf, 2000, 3000))).toEqual({ bytes: 3000, space: 'full' })
+    await lib.abortRecording(token)
+  })
+
+  test('a new recording is refused with a clear reason when there is no room', async () => {
+    setFree(100e6)
+    await expect(lib.beginRecording(info())).rejects.toThrow(/not enough free space/)
+  })
+
+  test('REGRESSION: a failed write never loses what was already recorded', async () => {
+    const buf = sampleVideo('vp9')
+    const { token } = await lib.beginRecording(info())
+    const cut = Math.floor(buf.length * 0.7)
+    await lib.appendChunk(token, chunk(buf, 0, cut))
+    // From here on every write fails, like a full or disconnected drive.
+    const handle = await fsp.open(__filename, 'r')
+    const spy = vi.spyOn(Object.getPrototypeOf(handle), 'appendFile').mockRejectedValue(Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }))
+    await handle.close()
+    await expect(lib.appendChunk(token, chunk(buf, cut, buf.length))).rejects.toThrow('ENOSPC')
+    await expect(lib.appendChunk(token, chunk(buf, 0, 10))).rejects.toThrow()
+    spy.mockRestore()
+    const rec = await lib.finishRecording(token, 2)
+    expect(rec.durationSec).toBeGreaterThan(1)
+    expect(fs.existsSync(path.join(folder(), rec.id))).toBe(true)
+    expect(fs.readdirSync(nova()).filter((f) => /\.(part|final)\./.test(f))).toEqual([])
+  })
+
+  test('without room for a rewritten copy, the original is kept as recorded', async () => {
+    const buf = sampleVideo('vp9')
+    const { token } = await lib.beginRecording(info())
+    await lib.appendChunk(token, chunk(buf, 0, buf.length))
+    setFree(1e6)
+    const rec = await lib.finishRecording(token, 3)
+    expect(rec.id).toBe('Demo.webm')
+    expect(fs.readFileSync(path.join(folder(), rec.id)).equals(buf)).toBe(true)
+  })
+
+  test('the recording is saved even if its details cannot be written', async () => {
+    const buf = sampleVideo('vp9')
+    const { token } = await lib.beginRecording(info())
+    await lib.appendChunk(token, chunk(buf, 0, buf.length))
+    const real = fs.writeFileSync
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...rest) => {
+      if (String(file).endsWith('.json')) throw new Error('ENOSPC')
+      return (real as (...a: unknown[]) => void)(file, ...rest)
+    })
+    const rec = await lib.finishRecording(token, 3)
+    expect(fs.existsSync(path.join(folder(), rec.id))).toBe(true)
+  })
+
+  test('an empty recording says so and leaves nothing behind', async () => {
+    const { token } = await lib.beginRecording(info())
+    await expect(lib.finishRecording(token, 0)).rejects.toThrow('Nothing was recorded.')
+    expect(fs.readdirSync(nova())).toEqual([])
+  })
+})
+
+describe('when the save folder is not available', () => {
+  /** A path that can't be created because part of it is a file, like a drive that isn't there. */
+  const missing = (): { dir: string; bringBack: () => void } => {
+    const blocker = path.join(path.dirname(home), `usb-${Math.round(performance.now() * 1000)}`)
+    fs.mkdirSync(path.dirname(blocker), { recursive: true })
+    fs.writeFileSync(blocker, '')
+    return { dir: path.join(blocker, 'Videos'), bringBack: () => fs.rmSync(blocker) }
+  }
+
+  test('REGRESSION: a folder on this PC is used instead of failing', async () => {
+    const { dir } = missing()
+    updateSettings({ output: { folder: dir } })
+    expect(lib.recordingsDir()).toBe(home)
+    expect(lib.unavailableFolder()).toBe(dir)
+    expect(() => lib.watchFolder()).not.toThrow()
+    const rec = await record(sampleVideo('vp9'))
+    expect(fs.existsSync(path.join(home, rec.id))).toBe(true)
+    // The choice in Settings is left alone.
+    expect(folder()).toBe(dir)
+    expect(await lib.storageInfo()).toMatchObject({ folder: home, unavailable: dir })
+  })
+
+  test('the chosen folder is used again once it is back', async () => {
+    const { dir, bringBack } = missing()
+    updateSettings({ output: { folder: dir } })
+    expect(lib.recordingsDir()).toBe(home)
+    const restored = new Promise((r) => lib.libraryEvents.once('folder-restored', () => r(true)))
+    bringBack()
+    // It's only checked again every few seconds.
+    expect(lib.recordingsDir()).toBe(home)
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(now + 11_000)
+    expect(lib.recordingsDir()).toBe(dir)
+    expect(lib.unavailableFolder()).toBeNull()
+    await restored
+  })
+
+  test('a recording is finished in the folder it started in, even if the setting changes meanwhile', async () => {
+    const buf = sampleVideo('vp9')
+    const { token } = await lib.beginRecording(info())
+    await lib.appendChunk(token, chunk(buf, 0, buf.length))
+    updateSettings({ output: { folder: path.join(path.dirname(home), 'elsewhere') } })
+    const rec = await lib.finishRecording(token, 3)
+    expect(fs.existsSync(path.join(home, rec.id))).toBe(true)
+    expect(fs.existsSync(path.join(home, '.nova', `${rec.id}.json`))).toBe(true)
   })
 })

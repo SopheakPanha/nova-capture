@@ -7,6 +7,12 @@ export { pickMimeType, videoBitrate }
 
 type Listener = (s: RecorderState) => void
 
+/** The message of an error from the main process, without Electron's "Error invoking remote method" prefix. */
+export function errorMessage(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err)
+  return msg.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
+}
+
 function stamp(d = new Date()): string {
   const p = (n: number): string => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`
@@ -254,13 +260,22 @@ class RecorderEngine {
       else await this.beginRecorder()
     } catch (err) {
       this.busy = false
-      const msg = err instanceof Error ? err.message : String(err)
-      window.nova.log('error', `start failed: ${msg}`)
-      this.teardown()
-      window.nova.win.showMain()
-      window.nova.recorder.setToolbarVisible(false)
-      this.set({ ...IDLE_STATE, phase: 'error', error: msg })
+      await this.failStart(err)
     }
+  }
+
+  /** Recording couldn't begin: let go of everything, bring the window back and say why. */
+  private async failStart(err: unknown): Promise<void> {
+    const msg = errorMessage(err)
+    window.nova.log('error', `start failed: ${msg}`)
+    // Nothing has been recorded into this file yet, so it's safe to remove.
+    if (this.token) await window.nova.files.abort(this.token).catch(() => undefined)
+    this.token = null
+    this.recorder = null
+    this.teardown()
+    window.nova.win.showMain()
+    window.nova.recorder.setToolbarVisible(false)
+    this.set({ ...IDLE_STATE, phase: 'error', error: msg })
   }
 
   private runCountdown(n: number): void {
@@ -269,7 +284,7 @@ class RecorderEngine {
       const next = this.state.countdown - 1
       if (next <= 0) {
         this.clearCountdown()
-        void this.beginRecorder()
+        this.beginRecorder().catch((err) => this.failStart(err))
       } else {
         this.set({ countdown: next })
       }
@@ -311,22 +326,31 @@ class RecorderEngine {
     const rec = new MediaRecorder(this.output, {
       mimeType: this.mime || undefined,
       videoBitsPerSecond: videoBitrate(this.compositor.width, this.compositor.height, s.capture.fps, s.output.quality),
-      audioBitsPerSecond: 192_000
-    })
+      audioBitsPerSecond: 192_000,
+      // MP4 video only reaches the disk at key frames. A steady one every 2 seconds limits what a
+      // crash or power cut can lose, and makes seeking in the Editor faster. (Newer than TypeScript's types.)
+      videoKeyFrameIntervalDuration: 2000
+    } as MediaRecorderOptions)
     rec.ondataavailable = (e) => {
       if (!e.data.size || !this.token) return
       const t = this.token
       this.writeQueue = this.writeQueue
         .then(async () => {
-          const bytes = await window.nova.files.append(t, await e.data.arrayBuffer())
-          if (this.token === t) this.set({ bytesWritten: bytes })
+          if (this.writeError) return
+          const { bytes, space } = await window.nova.files.append(t, await e.data.arrayBuffer())
+          if (this.token !== t) return
+          this.set({ bytesWritten: bytes, lowSpace: space !== 'ok' })
+          if (space === 'full') void this.stop('Recording stopped because your drive is almost full. Everything up to that point is saved.')
         })
         .catch((err) => {
+          if (this.writeError) return
           this.writeError = err
           window.nova.log('error', `write failed: ${String(err)}`)
+          // Stop right away: carrying on would only record video that can't be kept.
+          void this.stop('Recording stopped because Nova Capture could no longer write to your save folder. Everything up to that point is saved.')
         })
     }
-    rec.onerror = () => void this.stop()
+    rec.onerror = () => void this.stop('Recording stopped because the video encoder had a problem. Everything up to that point is saved.')
     this.recorder = rec
     rec.start(1000)
     this.acc = 0
@@ -388,7 +412,8 @@ class RecorderEngine {
     })
   }
 
-  async stop(): Promise<void> {
+  /** Stops and saves. `notice` explains why, when it wasn't the person who stopped it. */
+  async stop(notice: string | null = null): Promise<void> {
     if (this.state.phase !== 'recording' && this.state.phase !== 'paused') return
     const durationSec = this.elapsed() / 1000
     this.stopTicker()
@@ -401,14 +426,24 @@ class RecorderEngine {
     this.teardown()
     try {
       if (!token) throw new Error('Nothing was recorded.')
-      if (this.writeError) throw new Error('Nova Capture could not write to the save folder. Is the disk full?')
       const saved = await window.nova.files.finish(token, durationSec)
       window.nova.win.showMain()
-      this.set({ ...IDLE_STATE, lastSaved: saved })
+      this.set({ ...IDLE_STATE, lastSaved: saved, notice })
     } catch (err) {
-      if (token) await window.nova.files.abort(token).catch(() => undefined)
+      // Never delete a recording because of an error. The unfinished file stays in the save
+      // folder, and Nova Capture tries to recover it the next time it starts.
+      const msg = errorMessage(err)
+      window.nova.log('error', `saving failed: ${msg}`)
       window.nova.win.showMain()
-      this.set({ ...IDLE_STATE, phase: 'error', error: err instanceof Error ? err.message : String(err) })
+      this.set({
+        ...IDLE_STATE,
+        phase: 'error',
+        errorTitle: 'Recording not saved yet',
+        error:
+          msg === 'Nothing was recorded.'
+            ? msg
+            : 'Nova Capture could not finish saving. The recording was not deleted: check that your save folder is connected and has free space, then restart Nova Capture to recover it.'
+      })
     }
   }
 
@@ -419,7 +454,7 @@ class RecorderEngine {
     await this.writeQueue
     if (this.token) await window.nova.files.abort(this.token)
     this.token = null
-    await this.beginRecorder()
+    await this.beginRecorder().catch((err) => this.failStart(err))
   }
 
   async discard(): Promise<void> {

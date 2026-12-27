@@ -100,6 +100,11 @@ export function ToolbarApp(): ReactElement {
       <div className="tb-root" ref={rootRef}>
         <div className="tb-pill compact" role="toolbar" aria-label="Recording controls">
           <span className={`dot ${paused ? 'paused' : 'blink'}`} />
+          {s.lowSpace && (
+            <span role="img" aria-label="Drive almost full" title="Drive almost full. Recording stops and saves itself before it runs out." style={{ display: 'flex', color: 'var(--amber)' }}>
+              <Icon name="warning" size={15} />
+            </span>
+          )}
           <span className="tb-clock" role="timer">{formatClock(s.elapsedMs)}</span>
           <TbButton icon={paused ? 'play' : 'pause'} label={paused ? 'Resume recording' : 'Pause recording'} onClick={() => send(paused ? 'resume' : 'pause')} />
           <button className="tb-stop round" aria-label="Stop recording" title="Stop recording" onClick={() => send('stop')}>
@@ -120,8 +125,8 @@ export function ToolbarApp(): ReactElement {
           <span className={`dot ${paused ? 'paused' : 'blink'}`} />
           <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
             <span className="tb-clock">{formatClock(s.elapsedMs)}</span>
-            <span className="tb-state" style={flash ? { color: 'var(--green-text)' } : undefined} aria-live="polite">
-              {flash ? 'SCREENSHOT SAVED' : paused ? 'PAUSED' : 'RECORDING'}
+            <span className="tb-state" style={flash ? { color: 'var(--green-text)' } : s.lowSpace ? { color: 'var(--amber-text)' } : undefined} aria-live="polite">
+              {flash ? 'SCREENSHOT SAVED' : s.lowSpace ? 'DRIVE ALMOST FULL' : paused ? 'PAUSED' : 'RECORDING'}
             </span>
           </span>
         </span>
@@ -188,9 +193,9 @@ export function ToolbarApp(): ReactElement {
             </button>
           </div>
           <div className="tb-info">
-            {s.warning ? (
+            {s.lowSpace || s.warning ? (
               <span className="warn">
-                <Icon name="warning" size={13} /> {s.warning}
+                <Icon name="warning" size={13} /> {s.lowSpace ? 'Drive almost full. Recording stops and saves itself before it runs out.' : s.warning}
               </span>
             ) : (
               <span>

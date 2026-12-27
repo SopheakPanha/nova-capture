@@ -1,0 +1,32 @@
+# Builds the Microsoft Store package on GitHub's Windows computers, so nothing extra has to be
+# installed (or allowed by Smart App Control) on yours.
+#
+# To run it: GitHub › Actions › Store package › Run workflow. When it finishes, download
+# "store-package" at the bottom of the run, unzip it, and upload the .appx in Partner Center.
+# Fill in store/identity.json first.
+name: Store package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:store
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-package
+          path: dist/*.appx
+          if-no-files-found: error

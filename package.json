@@ -1,11 +1,15 @@
 {
   "name": "nova-capture",
   "productName": "Nova Capture",
-  "version": "0.2.0",
-  "description": "A futuristic Windows screen recorder: screen, window or area, with microphone, system audio and webcam.",
+  "version": "1.0.0",
+  "description": "Record your screen, a window or an area with microphone, system audio and webcam, then trim and export.",
   "main": "./out/main/index.js",
-  "author": "Nova Capture",
+  "author": "Sopheakpanha Um",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SopheakPanha/nova-capture.git"
+  },
   "private": true,
   "scripts": {
     "postinstall": "node scripts/setup-binaries.js",
@@ -14,8 +18,10 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json",
     "build:win": "npm run build && electron-builder --win",
+    "build:store": "node scripts/build-store.mjs",
     "ui": "vite --config vite.ui.config.ts",
     "setup": "node scripts/setup-binaries.js",
+    "notices": "node scripts/notices.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -32,7 +38,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "@vitest/coverage-v8": "^5.0.5",
-    "electron": "^44.8.0",
+    "electron": "^44.13.3",
     "electron-builder": "^26.15.3",
     "electron-vite": "^6.0.0",
     "react": "^19.3.1",

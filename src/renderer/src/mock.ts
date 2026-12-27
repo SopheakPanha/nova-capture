@@ -74,6 +74,10 @@ export function installMock(): void {
 
   const api: NovaApi = {
     platform: 'win32',
+    app: {
+      info: async () => ({ version: '1.0.0', store: false }),
+      licenses: async () => 'Licenses are shown in the real app.'
+    },
     settings: {
       get: async () => settings,
       set: async (p) => {
@@ -97,7 +101,7 @@ export function installMock(): void {
     },
     files: {
       begin: async () => ({ token: 'mock' }),
-      append: async (_t, c) => c.byteLength,
+      append: async (_t, c) => ({ bytes: c.byteLength, space: 'ok' as const }),
       finish: async () => recs[0],
       abort: async () => undefined
     },
@@ -113,7 +117,7 @@ export function installMock(): void {
       },
       reveal: async () => undefined,
       openFolder: async () => undefined,
-      storage: async () => ({ folder: settings.output.folder, freeBytes: 124.4e9, totalBytes: 512e9, recordingsBytes: 38.2e9 }),
+      storage: async () => ({ folder: settings.output.folder, unavailable: null, freeBytes: 124.4e9, totalBytes: 512e9, recordingsBytes: 38.2e9 }),
       peaks: async (_id, n) => Array.from({ length: n }, (_, i) => Math.abs(Math.sin(i * 0.37) * 0.6 + Math.sin(i * 1.13) * 0.3)),
       getEdit: async (id) => edits.get(id) ?? null,
       saveEdit: async (id, e) => {

@@ -6,6 +6,7 @@ directories:
 files:
   - out/**
   - resources/**
+  - '!resources/appx/**'
   - package.json
 asarUnpack:
   - node_modules/ffmpeg-static/**
@@ -21,4 +22,17 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   shortcutName: Nova Capture
+# Microsoft Store package. The publisher details come from store/identity.json, so build it
+# with `npm run build:store` (or the "Store package" workflow on GitHub), not directly.
+appx:
+  applicationId: NovaCapture
+  displayName: Nova Capture
+  backgroundColor: '#080F1F'
+  languages: [en-US]
+  # Windows 10 version 2004: the first one that can keep the toolbar out of recordings.
+  minVersion: 10.0.19041.0
+  maxVersionTested: 10.0.26100.0
+  capabilities: [runFullTrust, microphone, webcam]
+  customExtensionsPath: store/startup.xml
 npmRebuild: false
+publish: null

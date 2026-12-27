@@ -1,14 +1,15 @@
-import { shell } from 'electron'
+import { app, shell } from 'electron'
 import { EventEmitter } from 'events'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import crypto from 'crypto'
-import type { BeginRecordingInfo, CaptureMode, EditState, Recording, StorageInfo } from '@shared/types'
+import type { AppendResult, BeginRecordingInfo, CaptureMode, EditState, Recording, StorageInfo } from '@shared/types'
 import { sanitizeEdit } from '@shared/edit'
 import { getSettings } from './settings'
 import { makeThumbnail, probe, remux } from './ffmpeg'
 import { log } from './log'
+import { freeSpace, spaceLevel } from './space'
 
 const VIDEO_EXT = /\.(webm|mp4|mkv|mov)$/i
 
@@ -26,14 +27,73 @@ interface Meta {
 
 export const libraryEvents = new EventEmitter()
 
-export function recordingsDir(): string {
-  const dir = getSettings().output.folder
-  fs.mkdirSync(dir, { recursive: true })
-  return dir
+// ---------------------------------------------------------------------------
+// The save folder. It can be missing (an unplugged USB drive) or refuse writes, and that
+// must never stop Nova Capture from opening or recording: a folder on this PC is used until
+// the chosen one is back. The setting itself is left alone.
+
+/** How long to use the fallback before trying the chosen folder again. */
+const RETRY_FOLDER_MS = 10_000
+let fallback: { wanted: string; dir: string; checkedAt: number } | null = null
+/** Folders already proven writable this session, so normal use costs one mkdir. */
+const writable = new Set<string>()
+
+function usable(dir: string): boolean {
+  try {
+    if (writable.has(dir) && fs.existsSync(dir)) return true
+    fs.mkdirSync(dir, { recursive: true })
+    // Really write something: folder permissions and Windows' ransomware protection
+    // (Controlled folder access) only show up on a write.
+    const probeFile = path.join(dir, `.nova-write-test-${process.pid}`)
+    fs.writeFileSync(probeFile, '')
+    fs.rmSync(probeFile, { force: true })
+    writable.add(dir)
+    return true
+  } catch (err) {
+    writable.delete(dir)
+    // A full disk is still the right folder: old recordings are there to watch or delete.
+    if ((err as NodeJS.ErrnoException).code === 'ENOSPC') return true
+    return false
+  }
 }
 
-function metaDir(): string {
-  const dir = path.join(recordingsDir(), '.nova')
+function pickFallback(wanted: string): string {
+  const options = [path.join(app.getPath('videos'), 'Nova Capture'), path.join(app.getPath('userData'), 'Recordings')]
+  return options.find((d) => d !== wanted && usable(d)) ?? options[options.length - 1]
+}
+
+export function recordingsDir(): string {
+  const wanted = getSettings().output.folder
+  if (fallback && fallback.wanted === wanted && Date.now() - fallback.checkedAt < RETRY_FOLDER_MS) return fallback.dir
+  if (usable(wanted)) {
+    if (fallback) {
+      const wasWaitingFor = fallback.wanted
+      fallback = null
+      if (wasWaitingFor === wanted) setImmediate(() => libraryEvents.emit('folder-restored'))
+    }
+    return wanted
+  }
+  if (fallback?.wanted !== wanted) log('warn', `save folder is not available: ${wanted}`)
+  fallback = { wanted, dir: pickFallback(wanted), checkedAt: Date.now() }
+  return fallback.dir
+}
+
+/** The chosen save folder when it can't be used right now, otherwise null. */
+export function unavailableFolder(): string | null {
+  recordingsDir()
+  return fallback?.wanted ?? null
+}
+
+/** Forgets what is known about folders and stops watching. For tests. */
+export function resetFolderState(): void {
+  fallback = null
+  writable.clear()
+  watcher?.close()
+  watcher = null
+}
+
+function metaDir(root = recordingsDir()): string {
+  const dir = path.join(root, '.nova')
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true })
     if (process.platform === 'win32') {
@@ -50,8 +110,8 @@ export function exportsDir(): string {
   return dir
 }
 
-const metaPath = (id: string): string => path.join(metaDir(), id + '.json')
-const thumbPath = (id: string): string => path.join(metaDir(), id + '.jpg')
+const metaPath = (id: string, root?: string): string => path.join(metaDir(root), id + '.json')
+const thumbPath = (id: string, root?: string): string => path.join(metaDir(root), id + '.jpg')
 const editPath = (id: string): string => path.join(metaDir(), id + '.edit.json')
 
 /** Resolves an id to a file path inside the recordings folder, rejecting anything that escapes it. */
@@ -94,8 +154,15 @@ function readMeta(id: string): Meta | null {
   }
 }
 
-function writeMeta(id: string, meta: Meta): void {
-  fs.writeFileSync(metaPath(id), JSON.stringify(meta, null, 2), 'utf8')
+/** Details are a convenience: on a full disk the recording itself still counts as saved. */
+function writeMeta(id: string, meta: Meta, root?: string): void {
+  const file = metaPath(id, root)
+  try {
+    fs.writeFileSync(file, JSON.stringify(meta, null, 2), 'utf8')
+  } catch (err) {
+    log('warn', `could not save details for ${id}: ${String(err)}`)
+    fs.rmSync(file, { force: true })
+  }
 }
 
 function toRecording(id: string, meta: Meta, sizeBytes: number, mtimeMs: number): Recording {
@@ -254,12 +321,17 @@ export async function storageInfo(): Promise<StorageInfo> {
       // ignore
     }
   }
-  return { folder: dir, freeBytes, totalBytes, recordingsBytes }
+  return { folder: dir, unavailable: unavailableFolder(), freeBytes, totalBytes, recordingsBytes }
 }
 
 // ---------------------------------------------------------------------------
 // Writing new recordings. Chunks are streamed straight to disk so long
 // recordings never sit in memory.
+
+/** Thrown (by message) when there isn't enough room to start. The recorder shows it as is. */
+export const NO_SPACE_MESSAGE = 'There is not enough free space to record. Free up some space, or choose another folder in Settings › Output and Storage.'
+
+const MIN_RECORDING_BYTES = 1024
 
 interface Pending {
   info: BeginRecordingInfo
@@ -268,33 +340,50 @@ interface Pending {
   bytes: number
   createdAt: number
   queue: Promise<unknown>
+  /** Set after a failed write: later chunks are refused so the file stays playable up to here. */
+  failed: boolean
 }
 
 const pending = new Map<string, Pending>()
 
 export async function beginRecording(info: BeginRecordingInfo): Promise<{ token: string }> {
+  if (spaceLevel(await freeSpace(recordingsDir())) === 'full') throw new Error(NO_SPACE_MESSAGE)
   const token = crypto.randomBytes(8).toString('hex')
   const raw = path.join(metaDir(), `${token}.part.${info.rawExtension}`)
   const handle = await fsp.open(raw, 'w')
-  pending.set(token, { info, raw, handle, bytes: 0, createdAt: Date.now(), queue: Promise.resolve() })
+  pending.set(token, { info, raw, handle, bytes: 0, createdAt: Date.now(), queue: Promise.resolve(), failed: false })
   log('info', `recording started → ${raw}`)
   return { token }
 }
 
-export async function appendChunk(token: string, chunk: ArrayBuffer): Promise<number> {
+export async function appendChunk(token: string, chunk: ArrayBuffer): Promise<AppendResult> {
   const p = pending.get(token)
   if (!p) throw new Error('Unknown recording')
   const buf = Buffer.from(chunk)
-  p.queue = p.queue.then(() => p.handle.write(buf))
-  await p.queue
-  p.bytes += buf.length
-  return p.bytes
+  const write = p.queue.then(async () => {
+    if (p.failed) throw new Error('An earlier part could not be written')
+    try {
+      // appendFile keeps going until every byte is written; write() may stop early.
+      await p.handle.appendFile(buf)
+      p.bytes += buf.length
+    } catch (err) {
+      p.failed = true
+      throw err
+    }
+  })
+  // The queue itself never rejects, so finishing a recording after a failed write still works.
+  p.queue = write.catch(() => undefined)
+  await write
+  return { bytes: p.bytes, space: spaceLevel(await freeSpace(path.dirname(p.raw))) }
 }
 
 /**
  * Turns a raw MediaRecorder file into a finished library recording: rewrites it with a proper
  * duration and seek index, writes its details and thumbnail, and only then moves it into the
  * recordings folder, so the Library never sees a half-written file.
+ *
+ * Everything stays in the folder the recording was started in, even if the save folder
+ * setting changed or a drive came back meanwhile: moving between drives could fail.
  */
 async function publish(
   raw: string,
@@ -302,13 +391,19 @@ async function publish(
   createdAt: number,
   durationSec: number
 ): Promise<Recording> {
-  const dir = recordingsDir()
+  const dir = path.dirname(path.dirname(raw))
   const staging = raw.replace(/\.part\.\w+$/, '') + `.final.${info.extension}`
   let ok = false
-  try {
-    ok = await remux(raw, staging)
-  } catch (err) {
-    log('warn', `remux failed: ${String(err)}`)
+  // The rewrite needs room for a second copy. Without it, keep the original as it is.
+  const roomForCopy = (await freeSpace(dir)) > (await fsp.stat(raw)).size + 20e6
+  if (roomForCopy) {
+    try {
+      ok = await remux(raw, staging)
+    } catch (err) {
+      log('warn', `remux failed: ${String(err)}`)
+    }
+  } else {
+    log('warn', 'not enough space to rewrite the recording; keeping it as recorded')
   }
   // If the rewrite fails, keep the raw file under its real container type so it still plays.
   const ext = ok ? info.extension : info.rawExtension
@@ -336,8 +431,8 @@ async function publish(
     hasWebcam: info.hasWebcam,
     mode: info.mode
   }
-  writeMeta(id, meta)
-  await makeThumbnail(source, thumbPath(id), Math.min(1.5, probed.durationSec / 2)).catch(() => false)
+  writeMeta(id, meta, dir)
+  await makeThumbnail(source, thumbPath(id, dir), Math.min(1.5, probed.durationSec / 2)).catch(() => false)
   const finalPath = path.join(dir, id)
   await fsp.rename(source, finalPath)
   log('info', `recording saved → ${finalPath} (${probed.durationSec.toFixed(1)}s)`)
@@ -346,12 +441,21 @@ async function publish(
   return toRecording(id, meta, stat.size, stat.mtimeMs)
 }
 
+/**
+ * Closes and saves a recording, including one that was cut off by a failed write. A
+ * recording is never deleted here: if saving fails, the file stays for recoverOrphans().
+ */
 export async function finishRecording(token: string, durationSec: number): Promise<Recording> {
   const p = pending.get(token)
   if (!p) throw new Error('Unknown recording')
   pending.delete(token)
   await p.queue
-  await p.handle.close()
+  await p.handle.close().catch((err) => log('warn', `closing the recording: ${String(err)}`))
+  // Less than this is only a file header: writing failed before any video arrived.
+  if (p.bytes < MIN_RECORDING_BYTES) {
+    await fsp.rm(p.raw, { force: true }).catch(() => undefined)
+    throw new Error('Nothing was recorded.')
+  }
   return publish(p.raw, p.info, p.createdAt, durationSec)
 }
 
@@ -370,7 +474,7 @@ export async function recoverOrphans(): Promise<number> {
     const file = path.join(dir, name)
     try {
       const stat = await fsp.stat(file)
-      if (stat.size < 1024) {
+      if (stat.size < MIN_RECORDING_BYTES) {
         await fsp.rm(file, { force: true })
         continue
       }
@@ -428,12 +532,21 @@ export function watchFolder(): void {
   const dir = recordingsDir()
   if (watcher && watchedDir === dir) return
   watcher?.close()
+  watcher = null
   watchedDir = dir
   try {
     watcher = fs.watch(dir, (_e, name) => {
       if (!name || !VIDEO_EXT.test(name.toString())) return
       if (debounce) clearTimeout(debounce)
       debounce = setTimeout(() => libraryEvents.emit('changed'), 600)
+    })
+    // Unplugging the drive ends the watch with an error, which would otherwise crash the app.
+    watcher.on('error', (err) => {
+      log('warn', `stopped watching ${dir}: ${String(err)}`)
+      watcher?.close()
+      watcher = null
+      writable.delete(dir)
+      libraryEvents.emit('changed')
     })
   } catch {
     watcher = null

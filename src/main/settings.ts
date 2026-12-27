@@ -27,7 +27,8 @@ export function defaultSettings(): Settings {
       systemVolume: 65
     },
     webcam: {
-      enabled: true,
+      // Off until someone turns it on: a first recording should never show a face by surprise.
+      enabled: false,
       deviceId: '',
       resolution: '720p',
       shape: 'circle',

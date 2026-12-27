@@ -495,10 +495,10 @@ export function Studio(): ReactElement {
             </span>
           </div>
         </div>
-        {rec.warning && active && (
+        {(rec.lowSpace || rec.warning) && active && (
           <div className="notice" role="status">
             <Icon name="warning" size={16} style={{ color: 'var(--amber)', flexShrink: 0, marginTop: 1 }} />
-            {rec.warning}
+            {rec.lowSpace ? 'Your drive is almost full. Recording stops and saves itself before it runs out.' : rec.warning}
           </div>
         )}
       </section>

@@ -81,6 +81,24 @@ function Sidebar(): ReactElement {
   )
 }
 
+/** Shown while the chosen save folder can't be used and recordings go somewhere else. */
+function FolderBanner(): ReactElement | null {
+  const storage = useStorage()
+  const { go } = useNav()
+  if (!storage?.unavailable) return null
+  return (
+    <div role="status" className="folder-banner">
+      <Icon name="warning" size={18} style={{ color: 'var(--amber)', flexShrink: 0 }} />
+      <span style={{ flex: '1 1 320px', minWidth: 0 }}>
+        <b>Your save folder isn’t available:</b> {storage.unavailable}. Until it’s back, recordings are saved to {storage.folder}.
+      </span>
+      <button className="btn btn-sm t" onClick={() => go({ name: 'settings', section: 'storage' })}>
+        Choose another folder
+      </button>
+    </div>
+  )
+}
+
 function Screen(): ReactElement {
   const { route } = useNav()
   switch (route.name) {
@@ -144,6 +162,7 @@ export function App(): ReactElement {
       <div className="body">
         <Sidebar />
         <main className="main" id="main">
+          <FolderBanner />
           <Screen />
         </main>
       </div>
@@ -162,6 +181,12 @@ export function App(): ReactElement {
             </div>
           </div>
           <div style={{ fontSize: 13, color: 'var(--text-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{saved.title}</div>
+          {rec.notice && (
+            <p role="status" style={{ display: 'flex', gap: 8, fontSize: 13, lineHeight: 1.5, color: 'var(--amber-text)' }}>
+              <Icon name="warning" size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              {rec.notice}
+            </p>
+          )}
           <div style={{ display: 'flex', gap: 10 }}>
             <button
               className="btn btn-primary t"
@@ -190,7 +215,7 @@ export function App(): ReactElement {
               <Icon name="warning" size={20} />
             </span>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <h2 id="err-h" style={{ fontSize: 16, fontWeight: 600 }}>Couldn't start recording</h2>
+              <h2 id="err-h" style={{ fontSize: 16, fontWeight: 600 }}>{rec.errorTitle ?? "Couldn't start recording"}</h2>
               <p style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--text-2)' }}>{rec.error}</p>
             </div>
           </div>

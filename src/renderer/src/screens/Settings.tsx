@@ -1,12 +1,13 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
-import { acceleratorKeys, formatBytes, SHORTCUT_LABELS, type Settings, type ShortcutAction } from '@shared/types'
+import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { acceleratorKeys, formatBytes, SHORTCUT_LABELS, type AppInfo, type Settings, type ShortcutAction } from '@shared/types'
+import { PRIVACY_URL, SUPPORT_URL } from '@shared/links'
 import { Icon, type IconName } from '../components/Icon'
-import { Segmented, Select, Switch } from '../components/controls'
+import { Dialog, Segmented, Select, Switch } from '../components/controls'
 import { pickMimeType } from '../recorder/codecs'
 import { deviceLabel, useDevices, useNav, useSettings, useStorage } from '../state'
 import { toAccelerator } from '../lib/pure'
 
-type CatKey = 'general' | 'recording' | 'audio' | 'webcam' | 'keys' | 'storage' | 'appearance' | 'advanced'
+type CatKey = 'general' | 'recording' | 'audio' | 'webcam' | 'keys' | 'storage' | 'appearance' | 'advanced' | 'about'
 
 const CATS: Array<{ k: CatKey; label: string; icon: IconName; desc: string }> = [
   { k: 'general', label: 'General', icon: 'app', desc: 'Startup, the system tray and the floating toolbar.' },
@@ -16,7 +17,8 @@ const CATS: Array<{ k: CatKey; label: string; icon: IconName; desc: string }> = 
   { k: 'keys', label: 'Keyboard Shortcuts', icon: 'keyboard', desc: 'Global shortcuts work even when Nova Capture is minimized to the tray.' },
   { k: 'storage', label: 'Output and Storage', icon: 'drive', desc: 'Where recordings go and how they are encoded.' },
   { k: 'appearance', label: 'Appearance', icon: 'palette', desc: 'Accent color, transparency, motion and scale.' },
-  { k: 'advanced', label: 'Advanced', icon: 'chip', desc: 'Diagnostics and reset.' }
+  { k: 'advanced', label: 'Advanced', icon: 'chip', desc: 'Diagnostics and reset.' },
+  { k: 'about', label: 'About and Privacy', icon: 'info', desc: 'Version, privacy, help and licenses.' }
 ]
 
 interface Row {
@@ -100,6 +102,16 @@ export function SettingsScreen(): ReactElement {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<Record<ShortcutAction, boolean> | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
+  const [info, setInfo] = useState<AppInfo | null>(null)
+  const [licenses, setLicenses] = useState<string | null>(null)
+
+  useEffect(() => void window.nova.app.info().then(setInfo), [])
+  // "Choose another folder" and similar links can jump to a section while Settings is already open.
+  useEffect(() => {
+    if (route.name !== 'settings' || !route.section || !CATS.some((c) => c.k === route.section)) return
+    setCat(route.section as CatKey)
+    setQ('')
+  }, [route])
 
   useEffect(() => {
     void window.nova.shortcuts.status().then(setStatus)
@@ -114,7 +126,19 @@ export function SettingsScreen(): ReactElement {
 
   const rows: Row[] = [
     // General
-    { id: 'startup', cat: 'general', label: 'Launch at Windows startup', desc: 'Starts minimized in the system tray when you sign in.', control: sw('Launch at Windows startup', s.general.launchAtStartup, (v) => ({ general: { launchAtStartup: v } })) },
+    info?.store
+      ? {
+          id: 'startup',
+          cat: 'general',
+          label: 'Launch at Windows startup',
+          desc: 'Turn Nova Capture on or off in Windows’ own list of startup apps.',
+          control: (
+            <button className="btn btn-sm t" onClick={() => window.nova.win.openExternal('ms-settings:startupapps')}>
+              Open startup settings
+            </button>
+          )
+        }
+      : { id: 'startup', cat: 'general', label: 'Launch at Windows startup', desc: 'Starts minimized in the system tray when you sign in.', control: sw('Launch at Windows startup', s.general.launchAtStartup, (v) => ({ general: { launchAtStartup: v } })) },
     { id: 'tray', cat: 'general', label: 'Minimize to system tray on close', desc: 'Closing the window keeps Nova Capture running in the tray, ready for Ctrl+Shift+R.', control: sw('Minimize to system tray', s.general.minimizeToTray, (v) => ({ general: { minimizeToTray: v } })) },
     {
       id: 'toolbar',
@@ -245,7 +269,9 @@ export function SettingsScreen(): ReactElement {
       id: 'folder',
       cat: 'storage',
       label: 'Save location',
-      desc: 'New recordings are saved here. Exports go into an Exports folder inside it.',
+      desc: storage?.unavailable
+        ? `This folder isn’t available right now, so recordings are saved to ${storage.folder}.`
+        : 'New recordings are saved here. Exports go into an Exports folder inside it.',
       control: (
         <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <span title={s.output.folder} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 36, padding: '0 12px', borderRadius: 10, background: 'var(--field)', border: '1px solid var(--line)', fontSize: 13, color: 'var(--text-2)', maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -363,7 +389,7 @@ export function SettingsScreen(): ReactElement {
     },
 
     // Advanced
-    { id: 'logs', cat: 'advanced', label: 'Diagnostic logging', desc: 'Saves details that help troubleshoot problems to %APPDATA%\\Nova Capture\\logs.', control: sw('Diagnostic logging', s.advanced.logging, (v) => ({ advanced: { logging: v } })) },
+    { id: 'logs', cat: 'advanced', label: 'Diagnostic logging', desc: 'Saves details that help troubleshoot problems to a log file on this PC. Nothing is sent anywhere.', control: sw('Diagnostic logging', s.advanced.logging, (v) => ({ advanced: { logging: v } })) },
     {
       id: 'reset',
       cat: 'advanced',
@@ -389,9 +415,46 @@ export function SettingsScreen(): ReactElement {
           Reset…
         </button>
       )
+    },
+
+    // About
+    { id: 'version', cat: 'about', label: 'Nova Capture', desc: 'Screen recorder and editor for Windows.', control: <span className="num" style={{ fontSize: 13, color: 'var(--text-2)' }}>{info ? `Version ${info.version}` : ''}</span> },
+    {
+      id: 'privacy',
+      cat: 'about',
+      label: 'Privacy',
+      desc: 'Your recordings stay on this PC. Nova Capture has no account, no ads and no tracking, and never uploads anything. Your screen, microphone and webcam are only recorded when you start a recording; the Record screen shows a live preview.',
+      control: (
+        <button className="btn btn-sm t" onClick={() => window.nova.win.openExternal(PRIVACY_URL)}>
+          Privacy policy
+        </button>
+      )
+    },
+    {
+      id: 'help',
+      cat: 'about',
+      label: 'Help and feedback',
+      desc: 'Report a problem or suggest an idea on GitHub.',
+      control: (
+        <button className="btn btn-sm t" onClick={() => window.nova.win.openExternal(SUPPORT_URL)}>
+          Get help
+        </button>
+      )
+    },
+    {
+      id: 'licenses',
+      cat: 'about',
+      label: 'Open-source licenses',
+      desc: 'Nova Capture uses ffmpeg (GPL), Electron, React and other open-source software.',
+      control: (
+        <button className="btn btn-sm t" onClick={() => void window.nova.app.licenses().then(setLicenses)}>
+          View licenses
+        </button>
+      )
     }
   ]
 
+  const closeLicenses = useCallback(() => setLicenses(null), [])
   const needle = q.trim().toLowerCase()
   const sections = needle
     ? CATS.map((c) => ({ ...c, rows: rows.filter((r) => r.cat === c.k && `${r.label} ${r.desc ?? ''} ${c.label}`.toLowerCase().includes(needle)) })).filter((c) => c.rows.length)
@@ -399,6 +462,15 @@ export function SettingsScreen(): ReactElement {
 
   return (
     <div className="page">
+      {licenses !== null && (
+        <Dialog labelledBy="lic-h" wide onClose={closeLicenses}>
+          <h2 id="lic-h" style={{ fontSize: 16, fontWeight: 600 }}>Open-source licenses</h2>
+          <pre tabIndex={0} className="licenses">{licenses}</pre>
+          <button className="btn t" style={{ alignSelf: 'flex-end' }} onClick={closeLicenses}>
+            Close
+          </button>
+        </Dialog>
+      )}
       <div className="page-head">
         <div>
           <h1 className="page-title">Settings</h1>

@@ -43,11 +43,13 @@ export const getMainWindow = (): BrowserWindow | null => (mainWin && !mainWin.is
 
 /** The main window is created when first needed and destroyed when closed to the tray, so it costs no memory there. */
 export function createMainWindow(opts: { show: boolean } = { show: true }): BrowserWindow {
+  // Never bigger than the screen: a 1080p laptop at 150% scaling only has 1280 × 672 to give.
+  const work = screen.getPrimaryDisplay().workAreaSize
   const win = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: 1040,
-    minHeight: 700,
+    width: Math.min(1440, work.width),
+    height: Math.min(920, work.height),
+    minWidth: Math.min(960, work.width),
+    minHeight: Math.min(560, work.height),
     show: false,
     title: 'Nova Capture',
     backgroundColor: '#080F1F',
