@@ -18,7 +18,7 @@ loses recordings, move it.
 
 - [ ] `npm install`, then `npm run dev`: make a few recordings and check everything still works
 - [x] Turn on the Store build: `copy store\store-package.yml .github\workflows\store-package.yml`
-- [ ] Commit and push to GitHub. Check that the CI run is green
+- [x] Commit and push to GitHub. Check that the CI run is green
 - [x] GitHub › Settings › Pages › Deploy from a branch › `main`, folder `/docs`. The repository must be public
 - [ ] Open https://sopheakpanha.github.io/nova-capture/privacy.html and read it. It's your promise to users
 - [x] Create a free individual developer account, using a personal Microsoft account: https://learn.microsoft.com/windows/apps/get-started/sign-up
@@ -27,11 +27,11 @@ loses recordings, move it.
 
 ## 3. Private release (January 4 to 8)
 
-- [ ] GitHub › Actions › Store package › Run workflow, then download the `.appx`
-- [ ] Partner Center › new submission: fill it in from `store/LISTING.md`
+- [x] GitHub › Actions › Store package › Run workflow, then download the `.appx`
+- [x] Partner Center › new submission: fill it in from `store/LISTING.md`
 - [ ] **Visibility › Private audience.** Add your own Microsoft account and 3 to 5 testers. Don't choose
       Public yet: after going public once, a private audience isn't possible any more
-- [ ] Submit. Review can take up to three business days
+- [x] Submit (sent December 27, 2026). Review can take up to three business days
 
 ## 4. Test on real PCs (January 13 to 22)
 
