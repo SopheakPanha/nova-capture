@@ -19,11 +19,11 @@ loses recordings, move it.
 - [ ] `npm install`, then `npm run dev`: make a few recordings and check everything still works
 - [x] Turn on the Store build: `copy store\store-package.yml .github\workflows\store-package.yml`
 - [ ] Commit and push to GitHub. Check that the CI run is green
-- [ ] GitHub › Settings › Pages › Deploy from a branch › `main`, folder `/docs`. The repository must be public
+- [x] GitHub › Settings › Pages › Deploy from a branch › `main`, folder `/docs`. The repository must be public
 - [ ] Open https://sopheakpanha.github.io/nova-capture/privacy.html and read it. It's your promise to users
 - [x] Create a free individual developer account, using a personal Microsoft account: https://learn.microsoft.com/windows/apps/get-started/sign-up
-- [ ] Reserve the name "Orbicap" ("Nova Capture" was already taken)
-- [ ] Partner Center › Product management › Product identity: copy the three values into `store/identity.json`
+- [x] Reserve the name "Orbicap" ("Nova Capture" was already taken)
+- [x] Partner Center › Product management › Product identity: copy the three values into `store/identity.json`
 
 ## 3. Private release (January 4 to 8)
 
