@@ -10,6 +10,8 @@ export interface CamLayout {
   size: number
   shape: CamShape
   mirror: boolean
+  /** Frame color, or empty for no frame. */
+  frameColor: string
 }
 
 export interface CropRect {
@@ -29,12 +31,18 @@ export interface CompositorOptions {
   layout: () => CamLayout
 }
 
+/** Thickness of the webcam's frame, relative to the webcam's width. The Studio preview uses it too. */
+export const CAM_FRAME = 0.022
+
 const even = (n: number): number => Math.max(2, Math.round(n / 2) * 2)
 
-/** Output size for a source of `w`×`h`, capped at `maxHeight` and never upscaled. Exported for tests. */
-export function outputSize(w: number, h: number, maxHeight: number): { width: number; height: number } {
-  const height = Math.min(h, maxHeight)
-  return { width: even((w * height) / h), height: even(height) }
+/**
+ * Output size for a source of `w`×`h`, never upscaled. "1080p" limits the shorter side, so a
+ * vertical video is recorded at up to 1080 × 1920 instead of being shrunk. Exported for tests.
+ */
+export function outputSize(w: number, h: number, maxShortSide: number): { width: number; height: number } {
+  const k = Math.min(1, maxShortSide / Math.min(w, h))
+  return { width: even(w * k), height: even(h * k) }
 }
 
 /**
@@ -245,9 +253,12 @@ export class Compositor {
     }
     ctx.restore()
 
+    if (!l.frameColor) return
+    // Drawn inside the edge (the outer half of a double-width line is clipped away).
     ctx.save()
-    ctx.lineWidth = Math.max(2, w * 0.018)
-    ctx.strokeStyle = 'rgba(56, 207, 255, 0.85)'
+    ctx.clip(path)
+    ctx.lineWidth = Math.max(2, w * CAM_FRAME) * 2
+    ctx.strokeStyle = l.frameColor
     ctx.stroke(path)
     ctx.restore()
   }

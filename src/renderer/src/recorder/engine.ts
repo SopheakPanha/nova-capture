@@ -1,6 +1,7 @@
 import { IDLE_STATE, RESOLUTION_HEIGHT, type AreaRect, type RecorderCommand, type RecorderState, type Settings } from '@shared/types'
 import { Compositor, type CropRect } from './compositor'
 import { extensionsFor, pickMimeType, videoBitrate } from './codecs'
+import { cropFor } from '../lib/pure'
 import { camConstraints, createLevelMeter, describeMediaError, micConstraints, resolveSource, stopStream } from './media'
 
 export { pickMimeType, videoBitrate }
@@ -16,13 +17,6 @@ export function errorMessage(err: unknown): string {
 function stamp(d = new Date()): string {
   const p = (n: number): string => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`
-}
-
-function cropFor(area: AreaRect, displayW: number, displayH: number): CropRect {
-  const clamp = (v: number): number => Math.max(0, Math.min(1, v))
-  const x = clamp(area.x / displayW)
-  const y = clamp(area.y / displayH)
-  return { x, y, w: clamp(area.width / displayW) || 1 - x, h: clamp(area.height / displayH) || 1 - y }
 }
 
 /**
@@ -161,32 +155,43 @@ class RecorderEngine {
       const native = disp
         ? { width: { ideal: Math.round(disp.bounds.width * disp.scaleFactor) }, height: { ideal: Math.round(disp.bounds.height * disp.scaleFactor) } }
         : { width: { max: 7680 }, height: { max: 4320 } }
+      const video = { ...native, frameRate: { ideal: s.capture.fps, max: s.capture.fps } }
+      const warnings: string[] = []
       try {
-        this.display = await navigator.mediaDevices.getDisplayMedia({
-          video: { ...native, frameRate: { ideal: s.capture.fps, max: s.capture.fps } },
-          audio: s.audio.systemAudio
-        })
+        this.display = await navigator.mediaDevices.getDisplayMedia({ video, audio: s.audio.systemAudio })
       } catch (err) {
-        throw new Error(describeMediaError(err, 'screen'))
+        // With no speakers or headphones, Windows can refuse the sound and the picture with it.
+        // A recording without sound (and a warning) is better than none.
+        if (!s.audio.systemAudio) throw new Error(describeMediaError(err, 'screen'))
+        window.nova.log('warn', `capture with system audio failed: ${String(err)}`)
+        await window.nova.capture.select(resolved.source.id)
+        this.display = await navigator.mediaDevices.getDisplayMedia({ video, audio: false }).catch((e) => {
+          throw new Error(describeMediaError(e, 'screen'))
+        })
       }
+      if (s.audio.systemAudio && !this.display.getAudioTracks().length && window.nova.platform === 'win32')
+        warnings.push('The sound of your PC could not be recorded. Check that speakers or headphones are connected.')
       const screenTrack = this.display.getVideoTracks()[0]
       screenTrack.addEventListener('ended', () => {
-        if (this.state.phase === 'recording' || this.state.phase === 'paused') void this.stop()
+        const what = s.capture.mode === 'window' ? 'the window was closed' : 'the screen was disconnected'
+        if (this.state.phase === 'recording' || this.state.phase === 'paused') void this.stop(`Recording stopped because ${what}. Everything up to that point is saved.`)
+        else if (this.state.phase === 'countdown') void this.failStart(new Error(`Recording did not start because ${what}.`))
       })
 
-      const warnings: string[] = []
       if (s.audio.micEnabled) {
         try {
           this.mic = await navigator.mediaDevices.getUserMedia(micConstraints(s))
+          this.mic.getAudioTracks()[0]?.addEventListener('ended', () => this.lost('microphone'))
         } catch (err) {
-          warnings.push(describeMediaError(err, 'microphone'))
+          warnings.push(`Your voice is not being recorded. ${describeMediaError(err, 'microphone')}`)
         }
       }
       if (s.webcam.enabled) {
         try {
           this.cam = await navigator.mediaDevices.getUserMedia(camConstraints(s))
+          this.cam.getVideoTracks()[0]?.addEventListener('ended', () => this.lost('webcam'))
         } catch (err) {
-          warnings.push(describeMediaError(err, 'webcam'))
+          warnings.push(`Your webcam is not being recorded. ${describeMediaError(err, 'webcam')}`)
         }
       }
 
@@ -216,7 +221,7 @@ class RecorderEngine {
       this.area = null
       if (s.capture.mode === 'area' && s.capture.area) {
         const displays = await window.nova.capture.displays()
-        const d = displays.find((x) => x.id === s.capture.area!.displayId) ?? displays[0]
+        const d = displays.find((x) => x.id === s.capture.area!.displayId) ?? displays.find((x) => x.primary) ?? displays[0]
         crop = cropFor(s.capture.area, d.bounds.width, d.bounds.height)
         this.area = s.capture.area
       }
@@ -230,7 +235,7 @@ class RecorderEngine {
         fps: s.capture.fps,
         layout: () => {
           const w = this.settings?.webcam ?? s.webcam
-          return { visible: this.camOn, x: w.x, y: w.y, size: w.size, shape: w.shape, mirror: w.mirror }
+          return { visible: this.camOn, x: w.x, y: w.y, size: w.size, shape: w.shape, mirror: w.mirror, frameColor: w.frameColor }
         }
       })
       const size = await Promise.race([
@@ -248,7 +253,7 @@ class RecorderEngine {
         micAvailable: !!this.mic,
         camAvailable: !!this.cam,
         camOn: this.camOn,
-        warning: warnings[0] ?? null
+        warning: warnings.join(' ') || null
       })
 
       if (s.general.hideMainWhileRecording) window.nova.win.hideMain()
@@ -262,6 +267,17 @@ class RecorderEngine {
       this.busy = false
       await this.failStart(err)
     }
+  }
+
+  /** A device was unplugged (or taken away) in the middle of a recording. */
+  private lost(device: 'microphone' | 'webcam'): void {
+    if (!this.active || this.state.phase === 'saving') return
+    const text = device === 'microphone' ? 'Your microphone was disconnected, so your voice is no longer being recorded.' : 'Your webcam was disconnected.'
+    if (device === 'webcam') this.camOn = false
+    this.set({
+      warning: [this.state.warning, text].filter(Boolean).join(' '),
+      ...(device === 'microphone' ? { micAvailable: false } : { camAvailable: false, camOn: false })
+    })
   }
 
   /** Recording couldn't begin: let go of everything, bring the window back and say why. */
@@ -416,6 +432,7 @@ class RecorderEngine {
   async stop(notice: string | null = null): Promise<void> {
     if (this.state.phase !== 'recording' && this.state.phase !== 'paused') return
     const durationSec = this.elapsed() / 1000
+    const warning = this.state.warning
     this.stopTicker()
     this.set({ phase: 'saving', elapsedMs: durationSec * 1000, micLevel: 0 })
     window.nova.recorder.setToolbarVisible(false)
@@ -428,7 +445,7 @@ class RecorderEngine {
       if (!token) throw new Error('Nothing was recorded.')
       const saved = await window.nova.files.finish(token, durationSec)
       window.nova.win.showMain()
-      this.set({ ...IDLE_STATE, lastSaved: saved, notice })
+      this.set({ ...IDLE_STATE, lastSaved: saved, notice: [notice, warning].filter(Boolean).join(' ') || null })
     } catch (err) {
       // Never delete a recording because of an error. The unfinished file stays in the save
       // folder, and Orbicap tries to recover it the next time it starts.
@@ -450,6 +467,8 @@ class RecorderEngine {
   async restart(): Promise<void> {
     if (this.state.phase !== 'recording' && this.state.phase !== 'paused') return
     this.stopTicker()
+    // Leaving "recording" right away means a second click, or Stop, can't run alongside this.
+    this.set({ phase: 'preparing', micLevel: 0 })
     await this.stopRecorder()
     await this.writeQueue
     if (this.token) await window.nova.files.abort(this.token)
@@ -464,12 +483,13 @@ class RecorderEngine {
     }
     if (this.state.phase !== 'recording' && this.state.phase !== 'paused') return
     this.stopTicker()
+    window.nova.recorder.setToolbarVisible(false)
+    this.set({ phase: 'preparing', micLevel: 0 })
     await this.stopRecorder()
     await this.writeQueue
     if (this.token) await window.nova.files.abort(this.token)
     this.token = null
     this.teardown()
-    window.nova.recorder.setToolbarVisible(false)
     window.nova.win.showMain()
     this.set({ ...IDLE_STATE })
   }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react'
 import type { AreaRect } from '@shared/types'
 import type { AreaInit } from '../../../preload/api'
 import { Icon } from '../components/Icon'
+import { fitSize } from '../lib/pure'
 
 interface R {
   x: number
@@ -54,10 +55,8 @@ export function AreaApp(): ReactElement | null {
 
   const preset = (w: number, h: number): void => {
     // Presets are in physical pixels; convert to CSS px and centre on screen.
-    const cw = w / init.display.scaleFactor / k
-    const ch = h / init.display.scaleFactor / k
-    const W = Math.min(cw, window.innerWidth)
-    const H = Math.min(ch, window.innerHeight)
+    // One that's bigger than the screen gets smaller but keeps its shape.
+    const { w: W, h: H } = fitSize(w / init.display.scaleFactor / k, h / init.display.scaleFactor / k, window.innerWidth, window.innerHeight)
     setRect({ x: (window.innerWidth - W) / 2, y: (window.innerHeight - H) / 2, w: W, h: H })
   }
 
@@ -160,7 +159,7 @@ export function AreaApp(): ReactElement | null {
           <span style={{ fontSize: 12, color: 'var(--muted)', padding: '0 6px' }}>Presets</span>
           <button className="btn btn-sm t" onClick={() => preset(1920, 1080)}>1920 × 1080</button>
           <button className="btn btn-sm t" onClick={() => preset(1280, 720)}>1280 × 720</button>
-          <button className="btn btn-sm t" onClick={() => preset(1080, 1920)}>Vertical 1080 × 1920</button>
+          <button className="btn btn-sm t" onClick={() => preset(1080, 1920)}>Vertical 9:16</button>
           <span style={{ width: 1, height: 22, background: 'rgba(140,175,255,.18)', margin: '0 4px' }} />
           <button className="btn btn-sm t" onClick={() => finish(null)}>Cancel</button>
           <button className="btn btn-sm btn-primary t" disabled={!valid} onClick={() => finish(rect)}>

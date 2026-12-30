@@ -15,13 +15,15 @@ import {
   type Settings
 } from '@shared/types'
 import { getSettings, loadSettings, resetSettings, settingsEvents, updateSettings } from './settings'
-import { log } from './log'
+import { log, logDir } from './log'
 import { handleMediaProtocol, registerSchemePrivileges } from './protocol'
 import {
   abortRecording,
   appendChunk,
   beginRecording,
+  cleanUpExports,
   exportsDir,
+  exportStagingPath,
   finishRecording,
   getEdit,
   getRecording,
@@ -38,8 +40,8 @@ import {
   trashRecording,
   watchFolder
 } from './library'
-import { audioPeaks, buildExportArgs, runFfmpeg, totalLength } from './ffmpeg'
-import { installDisplayMediaHandler, listDisplays, listSources, selectSource, takeScreenshot } from './capture'
+import { audioPeaks, buildExportArgs, buildPaletteArgs, explainFailure, runFfmpeg, totalLength } from './ffmpeg'
+import { installDisplayMediaHandler, listDisplays, listSources, mediaAccess, selectSource, takeScreenshot } from './capture'
 import {
   allWindows,
   applyToolbarBounds,
@@ -57,10 +59,10 @@ import {
   showAreaFrame,
   showMain
 } from './windows'
-import { createTray } from './tray'
+import { build as refreshTray, createTray } from './tray'
 import { carryOverSettings } from './formerName'
 import { getRecorderState, isRecorderActive, onRecorderState, recorderCommand, registerRecorderIpc } from './recorder'
-import { registerShortcuts, setShortcutHandler, shortcutStatus, suspendShortcuts } from './shortcuts'
+import { registerShortcuts, setShortcutHandler, setShortcutsRecording, shortcutStatus, suspendShortcuts } from './shortcuts'
 
 registerSchemePrivileges()
 
@@ -103,7 +105,10 @@ function broadcast(channel: string, ...args: unknown[]): void {
 }
 
 function applySettingsEffects(next: Settings, prev?: Settings): void {
-  if (!prev || JSON.stringify(prev.shortcuts) !== JSON.stringify(next.shortcuts)) registerShortcuts(next)
+  if (!prev || JSON.stringify(prev.shortcuts) !== JSON.stringify(next.shortcuts)) {
+    registerShortcuts(next)
+    refreshTray()
+  }
   // Store apps are started by Windows' own startup list instead (see store/startup.xml).
   if (app.isPackaged && !isStoreBuild && (!prev || prev.general.launchAtStartup !== next.general.launchAtStartup)) {
     app.setLoginItemSettings({ openAtLogin: next.general.launchAtStartup, args: ['--hidden'] })
@@ -124,6 +129,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.appLicenses, () =>
     fs.promises.readFile(resourcePath('THIRD-PARTY-NOTICES.txt'), 'utf8').catch(() => 'The license file is missing from this copy of Orbicap.')
   )
+  ipcMain.handle(IPC.appMediaAccess, () => mediaAccess())
   ipcMain.handle(IPC.settingsGet, () => getSettings())
   ipcMain.handle(IPC.settingsSet, (_e, patch: DeepPartial<Settings>) => updateSettings(patch))
   ipcMain.handle(IPC.settingsReset, () => resetSettings())
@@ -206,6 +212,7 @@ function registerIpc(): void {
 // Export jobs (Editor → ffmpeg)
 
 const jobs = new Map<string, AbortController>()
+let quitWhileExporting = false
 
 function startExport(sender: Electron.WebContents, opts: ExportOptions): { jobId: string } {
   const input = resolveRecording(opts.id)
@@ -215,9 +222,10 @@ function startExport(sender: Electron.WebContents, opts: ExportOptions): { jobId
   jobs.set(jobId, ctrl)
   const dir = exportsDir()
   const base = sanitizeTitle(opts.fileName)
-  let name = `${base}.${opts.format}`
-  for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `${base} (${n}).${opts.format}`
-  const output = path.join(dir, name)
+  // Written under a temporary name and moved into Exports only when complete.
+  const staging = exportStagingPath(jobId, opts.format)
+  const script = `${staging}.txt`
+  const palette = `${staging}.png`
   const total = Math.max(0.1, totalLength(opts))
 
   const send = (p: Omit<ExportProgress, 'jobId'>): void => {
@@ -227,14 +235,26 @@ function startExport(sender: Electron.WebContents, opts: ExportOptions): { jobId
   ;(async () => {
     try {
       const rec = await getRecording(opts.id)
-      const args = buildExportArgs({ ...opts, fps: opts.fps ?? (rec?.fps && rec.fps <= 120 ? rec.fps : 30) }, input, output, !!rec?.hasAudio)
-      log('info', `export ${opts.format} → ${output}`)
-      let lastPct = -1
-      const { code, stderr } = await runFfmpeg(args, {
-        signal: ctrl.signal,
+      const full = { ...opts, fps: opts.fps ?? (rec?.fps && rec.fps <= 120 ? rec.fps : 30) }
+      const run = async (args: string[], onStdout?: (text: string) => void): Promise<void> => {
+        // Windows limits how long a command can be; hundreds of cuts need more room than that.
+        const g = args.indexOf('-filter_complex')
+        if (args[g + 1].length > 8000) {
+          fs.writeFileSync(script, args[g + 1], 'utf8')
+          args.splice(g, 2, '-filter_complex_script', script)
+        }
         // Exports run in the background: let games and other apps go first.
-        priority: os.constants.priority.PRIORITY_BELOW_NORMAL,
-        onStdout: (text) => {
+        const { code, stderr } = await runFfmpeg(args, { signal: ctrl.signal, priority: os.constants.priority.PRIORITY_BELOW_NORMAL, onStdout })
+        if (code === 0) return
+        saveExportReport(code, stderr)
+        throw new Error(explainFailure(stderr))
+      }
+      log('info', `export ${opts.format} started`)
+      if (opts.format === 'gif') await run(buildPaletteArgs(full, input, palette))
+      let lastPct = -1
+      await run(
+        buildExportArgs(full, input, staging, !!rec?.hasAudio, palette),
+        (text) => {
           const m = /out_time_us=(\d+)/.exec(text) ?? /out_time_ms=(\d+)/.exec(text)
           if (!m) return
           const pct = Math.min(99, Math.round((Number(m[1]) / 1e6 / total) * 100))
@@ -243,22 +263,52 @@ function startExport(sender: Electron.WebContents, opts: ExportOptions): { jobId
             send({ percent: pct, done: false, error: null, outputPath: null })
           }
         }
-      })
-      if (code !== 0) {
-        const reason = stderr.trim().split('\n').slice(-3).join(' ')
-        throw new Error(reason || `ffmpeg exited with code ${code}`)
-      }
+      )
+      let name = `${base}.${opts.format}`
+      for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `${base} (${n}).${opts.format}`
+      const output = path.join(dir, name)
+      fs.renameSync(staging, output)
+      log('info', `exported → ${output}`)
       send({ percent: 100, done: true, error: null, outputPath: output })
     } catch (err) {
-      fs.rmSync(output, { force: true })
       const msg = err instanceof Error ? err.message : String(err)
       log('error', `export failed: ${msg}`)
       send({ percent: 0, done: true, error: msg === 'cancelled' ? 'Export cancelled' : msg, outputPath: null })
     } finally {
+      for (const f of [staging, script, palette]) await fs.promises.rm(f, { force: true }).catch(() => undefined)
       jobs.delete(jobId)
+      if (quitWhileExporting && !jobs.size) app.quit()
     }
   })()
   return { jobId }
+}
+
+/** Keeps the technical details of the last failed export, for support. Never shown in the app. */
+function saveExportReport(code: number, stderr: string): void {
+  try {
+    fs.mkdirSync(logDir(), { recursive: true })
+    fs.writeFileSync(path.join(logDir(), 'last-export-error.txt'), `Orbicap ${app.getVersion()} · code ${code}\n${stderr.slice(-20_000)}`)
+  } catch {
+    // Only a help for later; the export's own message matters more.
+  }
+}
+
+/** Quitting would stop an export halfway, so ask first. */
+async function confirmQuitWhileExporting(): Promise<void> {
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    title: 'Orbicap',
+    message: 'A video is still being exported.',
+    detail: 'If you quit now, the export stops and has to be started again. Your recording and edits are safe.',
+    buttons: ['Keep exporting', 'Quit anyway'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  if (response !== 1) return
+  if (!jobs.size) return app.quit()
+  // Each job cleans up after itself; the last one then quits the app.
+  quitWhileExporting = true
+  for (const job of jobs.values()) job.abort()
 }
 
 // ---------------------------------------------------------------------------
@@ -282,7 +332,10 @@ if (isPrimaryInstance) app.whenReady().then(() => {
   )
 
   setShortcutHandler((action) => recorderCommand(action))
-  onRecorderState(() => finishQuitIfSaved())
+  onRecorderState(() => {
+    setShortcutsRecording(isRecorderActive())
+    finishQuitIfSaved()
+  })
   applySettingsEffects(settings)
   settingsEvents.on('change', (next: Settings, prev: Settings) => {
     applySettingsEffects(next, prev)
@@ -298,11 +351,14 @@ if (isPrimaryInstance) app.whenReady().then(() => {
   watchFolder()
   // Rescue recordings left unfinished by a crash, power loss or forced shutdown.
   void recoverOrphans().then((n) => n && log('info', `recovered ${n} unfinished recording(s)`))
+  void cleanUpExports().catch(() => undefined)
 
   // Closing the window to the tray destroys it, so a tray-only Orbicap uses as
   // little memory as possible. It's recreated (in a moment) when you open it again.
   onMainWindow((win) => {
     win.on('closed', () => {
+      // It may have been closed while waiting for a new shortcut to be pressed.
+      suspendShortcuts(false)
       if (quitting) return
       if (getSettings().general.minimizeToTray || isRecorderActive()) log('info', 'main window closed to the tray')
       else app.quit()
@@ -334,6 +390,11 @@ app.on('before-quit', (e) => {
     recorderCommand(getRecorderState().phase === 'countdown' ? 'cancelCountdown' : 'stop')
     // Never hang forever: quit anyway after 10 minutes (the unfinished file is recovered next start).
     quitFallback = setTimeout(() => app.quit(), 10 * 60 * 1000)
+    return
+  }
+  if (jobs.size && !quitWhileExporting) {
+    e.preventDefault()
+    void confirmQuitWhileExporting()
     return
   }
   quitting = true

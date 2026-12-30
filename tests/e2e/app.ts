@@ -50,7 +50,8 @@ export function newProfile(settings: Record<string, unknown> = {}): { profile: s
     audio: { micEnabled: false, systemAudio: false },
     webcam: { enabled: false },
     general: { hideMainWhileRecording: false, minimizeToTray: false },
-    output: { folder: videos }
+    output: { folder: videos },
+    tutorial: { start: true, editor: true }
   }
   const merged = deepMerge(base, settings)
   fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify(merged, null, 2))
@@ -81,6 +82,11 @@ export async function launch(opts: LaunchOptions = {}): Promise<Launched> {
   return { app, win, profile, videos }
 }
 
+/** Opens a screen from the sidebar. */
+export async function nav(l: Launched, screen: 'Home' | 'Record' | 'Library' | 'Editor' | 'Settings'): Promise<void> {
+  await l.win.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: screen }).click()
+}
+
 /** The app opens a hidden toolbar window too; find the main one by its route. */
 export async function mainWindow(app: ElectronApplication): Promise<Page> {
   for (let i = 0; i < 120; i++) {
@@ -102,7 +108,12 @@ export async function toolbarWindow(app: ElectronApplication): Promise<Page> {
 
 /** Quits the app and waits for the process to actually exit. */
 export async function quit(app: ElectronApplication, timeoutMs = 60_000): Promise<void> {
-  const proc = app.process()
+  let proc: ReturnType<ElectronApplication['process']>
+  try {
+    proc = app.process()
+  } catch {
+    return // It has already quit.
+  }
   if (proc.exitCode !== null) return
   const exited = new Promise<void>((r) => proc.once('exit', () => r()))
   await app.evaluate(({ app }) => app.quit()).catch(() => undefined)

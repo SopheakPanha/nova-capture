@@ -1,7 +1,7 @@
-import { app, desktopCapturer, screen, session } from 'electron'
+import { app, desktopCapturer, screen, session, systemPreferences } from 'electron'
 import fs from 'fs'
 import path from 'path'
-import type { CaptureSource, DisplayInfo } from '@shared/types'
+import type { AccessStatus, CaptureSource, DisplayInfo, MediaAccess } from '@shared/types'
 import { allWindows, displayInfo } from './windows'
 import { log } from './log'
 
@@ -74,6 +74,16 @@ export function installDisplayMediaHandler(): void {
   )
 }
 
+/** What Windows' privacy settings say about the microphone and camera. */
+export function mediaAccess(): MediaAccess {
+  const ask = (kind: 'microphone' | 'camera'): AccessStatus => {
+    if (process.platform !== 'win32') return 'unknown'
+    const s = systemPreferences.getMediaAccessStatus(kind)
+    return s === 'restricted' ? 'denied' : s
+  }
+  return { microphone: ask('microphone'), camera: ask('camera') }
+}
+
 function stamp(d = new Date()): string {
   const p = (n: number): string => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`
@@ -91,8 +101,18 @@ export async function takeScreenshot(): Promise<string | null> {
   if (!src || src.thumbnail.isEmpty()) return null
   const dir = path.join(app.getPath('pictures'), 'Orbicap')
   fs.mkdirSync(dir, { recursive: true })
-  const file = path.join(dir, `Screenshot ${stamp()}.png`)
-  fs.writeFileSync(file, src.thumbnail.toPNG())
+  const base = path.join(dir, `Screenshot ${stamp()}`)
+  let file = `${base}.png`
+  // 'wx' refuses to replace a file: two screenshots in the same second are both kept.
+  for (let n = 2; ; n++) {
+    try {
+      fs.writeFileSync(file, src.thumbnail.toPNG(), { flag: 'wx' })
+      break
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+      file = `${base} (${n}).png`
+    }
+  }
   log('info', `screenshot saved → ${file}`)
   return file
 }

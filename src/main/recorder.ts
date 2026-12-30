@@ -187,7 +187,9 @@ export function recorderCommand(cmd: RecorderCommand): void {
       return
     case 'screenshot':
       if (!isRecorderActive()) {
-        void takeScreenshot().then((file) => file && setState({ ...state, screenshotAt: Date.now() }))
+        void takeScreenshot()
+          .then((file) => file && setState({ ...state, screenshotAt: Date.now() }))
+          .catch((err) => log('error', `screenshot failed: ${String(err)}`))
         return
       }
       toEngine(cmd)

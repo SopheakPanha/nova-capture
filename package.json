@@ -1,7 +1,7 @@
 {
   "name": "orbicap",
   "productName": "Orbicap",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "Record your screen, a window or an area with microphone, system audio and webcam, then trim and export.",
   "main": "./out/main/index.js",
   "author": "Sopheakpanha Um",

@@ -131,16 +131,21 @@ export function sanitizeTitle(title: string): string {
   const clean = title
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[. ]+$/, '')
+    // A leading dot would hide the file from the Library; Windows drops trailing dots.
+    .replace(/^[. ]+/, '')
     .slice(0, 120)
+    .replace(/[. ]+$/, '')
+  // Names Windows reserves for devices can't be used for files.
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean)) return `Recording ${clean}`
   return clean || 'Recording'
 }
 
 function uniqueName(dir: string, base: string, ext: string, except?: string): string {
   let name = `${base}.${ext}`
   let n = 2
-  while (fs.existsSync(path.join(dir, name)) && name !== except) {
+  // Windows ignores letter case in names, so "demo" → "Demo" is the same file, not a clash.
+  const same = (a: string, b?: string): boolean => a === b || (process.platform === 'win32' && a.toLowerCase() === b?.toLowerCase())
+  while (fs.existsSync(path.join(dir, name)) && !same(name, except)) {
     name = `${base} (${n++}).${ext}`
   }
   return name
@@ -517,6 +522,19 @@ export async function releaseAllPending(): Promise<void> {
     pending.delete(token)
     await p.queue.catch(() => undefined)
     await p.handle.close().catch(() => undefined)
+  }
+}
+
+/** Where an export is written until it's complete, so a half-finished one never looks like a video. */
+export function exportStagingPath(jobId: string, format: string): string {
+  return path.join(metaDir(), `export-${jobId}.${format}`)
+}
+
+/** Removes exports that never finished (the app or the PC stopped). */
+export async function cleanUpExports(): Promise<void> {
+  const dir = metaDir()
+  for (const name of await fsp.readdir(dir)) {
+    if (/^export-[0-9a-f]{12}\./.test(name)) await fsp.rm(path.join(dir, name), { force: true }).catch(() => undefined)
   }
 }
 

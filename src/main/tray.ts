@@ -1,5 +1,6 @@
 import { app, Menu, nativeImage, Tray } from 'electron'
 import { formatClock, type RecorderState, type ShortcutAction, type ToolbarCommand } from '@shared/types'
+import { getSettings } from './settings'
 import { resourcePath, showMain } from './windows'
 
 let tray: Tray | null = null
@@ -9,8 +10,10 @@ let sendCommand: (cmd: ToolbarCommand | ShortcutAction) => void = () => {}
 const icon = (recording: boolean): Electron.NativeImage =>
   nativeImage.createFromPath(resourcePath(recording ? 'tray-rec.png' : 'tray.png'))
 
-function build(): void {
+/** Rebuilds the menu (its status line, or a changed shortcut). */
+export function build(): void {
   if (!tray) return
+  const keys = getSettings().shortcuts
   const s = last
   const active = s && (s.phase === 'recording' || s.phase === 'paused' || s.phase === 'countdown')
   const status = !s || s.phase === 'idle'
@@ -31,14 +34,14 @@ function build(): void {
     { type: 'separator' },
     { label: 'Show Orbicap', click: () => showMain() },
     active
-      ? { label: 'Stop recording', accelerator: 'CommandOrControl+Shift+R', click: () => sendCommand('stop') }
-      : { label: 'Start recording', accelerator: 'CommandOrControl+Shift+R', click: () => sendCommand('toggleRecord') },
+      ? { label: 'Stop recording', accelerator: keys.toggleRecord, click: () => sendCommand('stop') }
+      : { label: 'Start recording', accelerator: keys.toggleRecord, click: () => sendCommand('toggleRecord') },
     {
       label: s?.phase === 'paused' ? 'Resume recording' : 'Pause recording',
       enabled: s?.phase === 'recording' || s?.phase === 'paused',
       click: () => sendCommand(s?.phase === 'paused' ? 'resume' : 'pause')
     },
-    { label: 'Take screenshot', accelerator: 'CommandOrControl+Shift+S', click: () => sendCommand('screenshot') },
+    { label: 'Take screenshot', accelerator: active ? keys.screenshot : undefined, click: () => sendCommand('screenshot') },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() }
   ])

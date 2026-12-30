@@ -123,6 +123,8 @@ const P = {
     </>
   ),
   trim: <path d="M8 4H5v16h3M16 4h3v16h-3" />,
+  trimLeft: <path d="M13 4v16M13 6h6v12h-6M8 9l-4 3 4 3" />,
+  trimRight: <path d="M11 4v16M11 6H5v12h6M16 9l4 3-4 3" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   back: <path d="M11 18 4 12l7-6zM20 18l-7-6 7-6z" fill="currentColor" stroke="none" />,

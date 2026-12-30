@@ -26,9 +26,9 @@ export function installMock(): void {
   const emit = (ch: string, ...a: unknown[]): void => listeners[ch]?.forEach((f) => f(...a))
 
   let settings: Settings = {
-    capture: { mode: 'screen', displayId: '1', windowName: '', area: null, resolution: '1080p', fps: 60, countdown: 3 },
+    capture: { mode: 'screen', displayId: '1', windowName: '', windowId: '', area: null, resolution: '1080p', fps: 60, countdown: 3 },
     audio: { micEnabled: true, micDeviceId: 'default', micVolume: 80, noiseSuppression: true, systemAudio: true, systemVolume: 65 },
-    webcam: { enabled: true, deviceId: '', resolution: '720p', shape: 'circle', mirror: true, x: 78, y: 62, size: 17 },
+    webcam: { enabled: true, deviceId: '', resolution: '720p', shape: 'circle', mirror: true, x: 78, y: 62, size: 17, frameColor: '#38CFFF' },
     general: { launchAtStartup: false, minimizeToTray: true, toolbar: 'recording', hideMainWhileRecording: true },
     recording: { hideToolbarFromCapture: true, rememberLast: true },
     output: { folder: 'C:\\Users\\You\\Videos\\Orbicap', container: 'webm-vp9', quality: 'high', naming: 'datetime' },
@@ -41,7 +41,8 @@ export function installMock(): void {
       toggleCam: 'CommandOrControl+Shift+W',
       toggleToolbar: 'CommandOrControl+Shift+H'
     },
-    advanced: { logging: false }
+    advanced: { logging: false },
+    tutorial: { start: false, editor: false }
   }
   const day = 86400000
   const now = Date.now()
@@ -75,8 +76,9 @@ export function installMock(): void {
   const api: NovaApi = {
     platform: 'win32',
     app: {
-      info: async () => ({ version: '1.0.0', store: false }),
-      licenses: async () => 'Licenses are shown in the real app.'
+      info: async () => ({ version: '1.1.1', store: false }),
+      licenses: async () => 'Licenses are shown in the real app.',
+      mediaAccess: async () => ({ microphone: 'unknown', camera: 'unknown' })
     },
     settings: {
       get: async () => settings,

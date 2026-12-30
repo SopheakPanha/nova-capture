@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, test } from 'vitest'
 import type { ExportOptions } from '@shared/types'
-import { audioPeaks, buildExportArgs, makeThumbnail, probe, runFfmpeg } from '../../src/main/ffmpeg'
+import { audioPeaks, buildExportArgs, buildPaletteArgs, makeThumbnail, probe, runFfmpeg } from '../../src/main/ffmpeg'
 import { sampleVideo, tempDir } from './helpers'
 
 let dir = ''
@@ -22,7 +22,10 @@ const twoClips = [
 
 async function exportAs(format: ExportOptions['format'], o: Partial<ExportOptions> = {}) {
   const output = path.join(dir, `out-${format}-${Math.random().toString(36).slice(2)}.${format}`)
-  const args = buildExportArgs({ id: 'input.webm', segments: twoClips, format, height: 120, fps: 30, fileName: 'x', ...o }, input, output, true)
+  const opts: ExportOptions = { id: 'input.webm', segments: twoClips, format, height: 120, fps: 30, fileName: 'x', ...o }
+  const palette = `${output}.png`
+  if (format === 'gif') expect((await runFfmpeg(buildPaletteArgs(opts, input, palette))).code).toBe(0)
+  const args = buildExportArgs(opts, input, output, true, palette)
   const { code, stderr } = await runFfmpeg(args)
   expect(code, stderr.slice(-600)).toBe(0)
   return probe(output)
@@ -50,6 +53,36 @@ describe('exporting trimmed and split clips', () => {
     const p = await exportAs('mp4', { segments: [{ start: 2, end: 3 }] })
     expect(p.durationSec).toBeGreaterThan(0.9)
     expect(p.durationSec).toBeLessThan(1.15)
+  })
+
+  test('moved clips come out in their new order', async () => {
+    const p = await exportAs('mp4', { segments: [{ start: 4, end: 5.5 }, { start: 0, end: 1 }, { start: 2, end: 3 }] })
+    expect(p.durationSec).toBeGreaterThan(3.3)
+    expect(p.durationSec).toBeLessThan(3.7)
+    expect(p.hasAudio).toBe(true)
+  })
+
+  test('picture and sound stay together after many cuts', async () => {
+    // Every second has a white flash and a beep at the same moment.
+    const src = path.join(dir, 'clap.mp4')
+    const made = await runFfmpeg([
+      '-y', '-f', 'lavfi', '-i', "color=black:s=160x120:r=30:d=30,drawbox=c=white:t=fill:enable='lt(mod(t,1),0.2)'",
+      '-f', 'lavfi', '-i', "sine=f=1000:r=48000:d=30,volume=0:enable='gte(mod(t,1),0.2)'",
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', src
+    ])
+    expect(made.code, made.stderr.slice(-500)).toBe(0)
+    // Odd lengths, so any rounding would add up. The last clip was moved to the front.
+    const segments = [{ start: 27.013, end: 29.9 }, ...Array.from({ length: 12 }, (_, i) => ({ start: i * 2 + 0.517, end: i * 2 + 1.871 }))]
+    const out = path.join(dir, 'clap-out.mp4')
+    const run = await runFfmpeg(buildExportArgs({ id: 'x', segments, format: 'mp4', height: null, fps: 30, fileName: 'x' }, src, out, true))
+    expect(run.code, run.stderr.slice(-500)).toBe(0)
+    const seen = await runFfmpeg(['-i', out, '-vf', 'blackdetect=d=0.1:pix_th=0.5', '-af', 'silencedetect=n=-30dB:d=0.1', '-f', 'null', '-'])
+    const flashes = [...seen.stderr.matchAll(/black_end:([\d.]+)/g)].map((m) => Number(m[1]))
+    const beeps = [...seen.stderr.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1]))
+    const both = flashes.filter((t) => beeps.some((b) => Math.abs(b - t) < 0.06))
+    expect(flashes.length).toBeGreaterThan(12)
+    // The final black stretch ends with the video itself, not with a flash.
+    expect(both.length).toBeGreaterThanOrEqual(flashes.length - 1)
   })
 
   test('original size is kept when no resolution is chosen', async () => {

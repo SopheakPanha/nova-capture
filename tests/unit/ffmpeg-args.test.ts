@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ExportOptions } from '@shared/types'
-import { buildExportArgs, parseProbe, totalLength } from '../../src/main/ffmpeg'
+import { buildExportArgs, buildPaletteArgs, explainFailure, parseProbe, totalLength } from '../../src/main/ffmpeg'
 
 const opts = (o: Partial<ExportOptions>): ExportOptions => ({
   id: 'x.webm',
@@ -14,41 +14,54 @@ const opts = (o: Partial<ExportOptions>): ExportOptions => ({
 const graphOf = (args: string[]): string => args[args.indexOf('-filter_complex') + 1]
 
 describe('buildExportArgs', () => {
-  test('seeks to the first kept clip and trims the rest relative to it', () => {
-    const args = buildExportArgs(opts({ segments: [{ start: 2, end: 5 }, { start: 8, end: 9 }], fps: 30 }), 'in.webm', 'out.mp4', true)
-    expect(args.slice(0, 5)).toEqual(['-y', '-ss', '2', '-i', 'in.webm'])
+  test('reads the recording once, from the first clip to the last, and drops what is between them', () => {
+    const args = buildExportArgs(opts({ segments: [{ start: 2, end: 5 }, { start: 8, end: 9 }], fps: 10 }), 'in.webm', 'out.mp4', true)
+    expect(args.slice(0, 7)).toEqual(['-y', '-ss', '2', '-t', '7', '-i', 'in.webm'])
     const graph = graphOf(args)
-    expect(graph).toContain('[0:v]trim=start=0:end=3,setpts=PTS-STARTPTS[v0]')
-    expect(graph).toContain('[0:v]trim=start=6:end=7,setpts=PTS-STARTPTS[v1]')
-    expect(graph).toContain('[0:a]atrim=start=0:end=3')
-    expect(graph).toContain('[v0][a0][v1][a1]concat=n=2:v=1:a=1[vc][ac]')
+    expect(graph).toContain("[0:v]fps=10:start_time=0,select='gte(t,0)*lt(t,2.95)+gte(t,5.95)*lt(t,6.95)',setpts=N/10/TB,fps=10[vc]")
+    expect(graph).toContain("aselect='gte(t,0)*lt(t,2.9995)+gte(t,5.9995)*lt(t,6.9995)'")
     expect(args).toContain('[ac]')
     expect(args.at(-1)).toBe('out.mp4')
   })
 
+  test('REGRESSION: no trim filter, which made ffmpeg 6.1 on Windows run out of memory', () => {
+    const many = [{ start: 50, end: 60 }, { start: 90, end: 99 }, { start: 5, end: 9 }]
+    for (const format of ['mp4', 'webm', 'gif'] as const) expect(graphOf(buildExportArgs(opts({ format, segments: many }), 'i', 'o', true, 'p.png'))).not.toMatch(/trim=/)
+    // One pass that both picks a GIF's colors and uses them would hold the whole video in memory too.
+    expect(graphOf(buildExportArgs(opts({ format: 'gif' }), 'i', 'o', true, 'p.png'))).not.toMatch(/split|palettegen/)
+  })
+
+  test('opens the file again where clips were moved out of order', () => {
+    const args = buildExportArgs(opts({ segments: [{ start: 8, end: 9 }, { start: 2, end: 3 }, { start: 4, end: 5 }] }), 'in.webm', 'out.mp4', true)
+    expect(args.slice(0, 13)).toEqual(['-y', '-ss', '8', '-t', '1', '-i', 'in.webm', '-ss', '2', '-t', '3', '-i', 'in.webm'])
+    expect(graphOf(args)).toContain('[v0][a0][v1][a1]concat=n=2:v=1:a=1[vc][ac]')
+  })
+
   test('leaves audio out when the recording has none', () => {
     const args = buildExportArgs(opts({}), 'in.webm', 'out.mp4', false)
-    expect(graphOf(args)).toContain('concat=n=1:v=1:a=0[vc]')
+    expect(graphOf(args)).not.toContain('[0:a]')
     expect(args).not.toContain('[ac]')
     expect(args).not.toContain('aac')
   })
 
-  test('scales to the chosen height and frame rate', () => {
-    const graph = graphOf(buildExportArgs(opts({ height: 720, fps: 30 }), 'i', 'o.mp4', true))
-    expect(graph).toContain('[vc]fps=30,scale=-2:720:flags=lanczos,format=yuv420p[vout]')
+  test('scales to the chosen height and frame rate, or keeps the original size', () => {
+    const graph = graphOf(buildExportArgs(opts({ height: 720, fps: 24 }), 'i', 'o.mp4', true))
+    expect(graph).toContain('fps=24')
+    expect(graph).toContain('scale=-2:720:flags=lanczos[vc]')
+    expect(graphOf(buildExportArgs(opts({}), 'i', 'o.mp4', true))).not.toContain('scale')
   })
 
-  test('keeps the original size and frame rate by default', () => {
-    expect(graphOf(buildExportArgs(opts({}), 'i', 'o.mp4', true))).toContain('[vc]format=yuv420p[vout]')
-  })
-
-  test('GIF: no audio, at most 15 FPS and 480p, with a generated palette', () => {
-    const args = buildExportArgs(opts({ format: 'gif', height: 1080, fps: 60 }), 'i', 'o.gif', true)
-    const graph = graphOf(args)
-    expect(graph).toContain('fps=15,scale=-2:480:flags=lanczos')
-    expect(graph).toContain('palettegen')
-    expect(graph).not.toContain('[0:a]')
+  test('GIF: no audio, at most 15 FPS and 480p, with colors picked in a first pass', () => {
+    const o = opts({ format: 'gif', height: 1080, fps: 60 })
+    const args = buildExportArgs(o, 'i', 'o.gif', true, 'p.png')
+    for (const graph of [graphOf(args), graphOf(buildPaletteArgs(o, 'i', 'p.png'))]) {
+      expect(graph).toContain('fps=15')
+      expect(graph).toContain('scale=-2:480:flags=lanczos')
+      expect(graph).not.toContain('[0:a]')
+    }
+    expect(graphOf(args)).toContain('[vc][1:v]paletteuse')
     expect(args).toContain('-loop')
+    expect(() => buildExportArgs(o, 'i', 'o.gif', true)).toThrow()
   })
 
   test.each([
@@ -63,8 +76,8 @@ describe('buildExportArgs', () => {
 
   test('ignores clips shorter than 50 ms', () => {
     const args = buildExportArgs(opts({ segments: [{ start: 0, end: 0.01 }, { start: 1, end: 4 }] }), 'i', 'o.mp4', false)
-    expect(args.slice(1, 3)).toEqual(['-ss', '1'])
-    expect(graphOf(args)).toContain('concat=n=1')
+    expect(args.slice(1, 5)).toEqual(['-ss', '1', '-t', '3'])
+    expect(graphOf(args)).not.toContain('concat')
   })
 
   test('refuses to export when every clip has been removed', () => {
@@ -103,5 +116,17 @@ describe('parseProbe', () => {
 
   test('returns zeros for something that is not a video', () => {
     expect(parseProbe('Invalid data found when processing input')).toEqual({ durationSec: 0, width: 0, height: 0, fps: 0, hasAudio: false })
+  })
+})
+
+describe('explainFailure', () => {
+  test.each([
+    ['[out#0] Error submitting a packet: Cannot allocate memory\nConversion failed!', /ran out of memory/],
+    ['av_interleaved_write_frame(): No space left on device', /drive is full/],
+    ['out.mp4: Permission denied', /did not allow/],
+    ['[libx264 @ 000002112daef040] kb/s:5008.51\nConversion failed!', /Please try again/]
+  ])('%j', (stderr, said) => {
+    expect(explainFailure(stderr)).toMatch(said)
+    expect(explainFailure(stderr)).not.toMatch(/libx264|0000/)
   })
 })

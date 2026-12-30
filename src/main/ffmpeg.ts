@@ -150,44 +150,34 @@ export async function audioPeaks(file: string, count: number): Promise<number[]>
   return max > 0 ? out.map((v) => v / max) : out
 }
 
+/** Below this, an audio cut can't be heard as being off; it's also how finely audio is cut. */
+const AUDIO_STEP = 1 / 1000
+
 /**
- * Builds ffmpeg arguments that cut the kept segments out of `input`, join them,
+ * Builds ffmpeg arguments that cut the kept clips out of `input`, join them,
  * and encode them in the requested format. Exported for tests.
+ *
+ * Memory is what matters here. Cutting with one `trim` per clip looks simpler, but ffmpeg 6.1
+ * (the version for Windows) then keeps every frame after the first cut in memory, and an
+ * export of a few minutes runs out of it. So the video is read once and frames outside the
+ * clips are dropped as they come by. When clips were moved around, the file is opened once for
+ * each stretch that runs forwards.
+ *
+ * GIFs need their colors picked from the whole video first; `palette` is that picture, made
+ * with the arguments from buildPaletteArgs.
  */
-export function buildExportArgs(opts: ExportOptions, input: string, output: string, hasAudio: boolean): string[] {
-  const segs = opts.segments.filter((s) => s.end - s.start > 0.05)
-  if (!segs.length) throw new Error('Nothing to export — every part of the clip has been removed.')
-  const origin = segs[0].start
+export function buildExportArgs(opts: ExportOptions, input: string, output: string, hasAudio: boolean, palette?: string): string[] {
   const withAudio = hasAudio && opts.format !== 'gif'
-  const f = (n: number): string => (Math.round(n * 1000) / 1000).toString()
-  const parts: string[] = []
-  const labels: string[] = []
-  segs.forEach((s, i) => {
-    parts.push(`[0:v]trim=start=${f(s.start - origin)}:end=${f(s.end - origin)},setpts=PTS-STARTPTS[v${i}]`)
-    labels.push(`[v${i}]`)
-    if (withAudio) {
-      parts.push(`[0:a]atrim=start=${f(s.start - origin)}:end=${f(s.end - origin)},asetpts=PTS-STARTPTS[a${i}]`)
-      labels.push(`[a${i}]`)
-    }
-  })
-  parts.push(`${labels.join('')}concat=n=${segs.length}:v=1:a=${withAudio ? 1 : 0}[vc]${withAudio ? '[ac]' : ''}`)
-
-  const post: string[] = []
-  let fps = opts.fps
-  let height = opts.height
+  const { inputs, parts } = cutAndJoin(opts, input, withAudio)
+  const args = ['-y', ...inputs]
   if (opts.format === 'gif') {
-    fps = Math.min(fps ?? 15, 15)
-    height = Math.min(height ?? 480, 480)
-  }
-  if (fps) post.push(`fps=${fps}`)
-  if (height) post.push(`scale=-2:${height}:flags=lanczos`)
-  if (opts.format === 'gif') {
-    parts.push(`[vc]${post.join(',')},split[g1][g2];[g1]palettegen=stats_mode=diff[pal];[g2][pal]paletteuse=dither=bayer:bayer_scale=4[vout]`)
+    if (!palette) throw new Error('A GIF needs a palette')
+    args.push('-i', palette)
+    parts.push(`[vc][${inputs.filter((x) => x === '-i').length}:v]paletteuse=dither=bayer:bayer_scale=4[vout]`)
   } else {
-    parts.push(`[vc]${post.length ? post.join(',') + ',' : ''}format=yuv420p[vout]`)
+    parts.push('[vc]format=yuv420p[vout]')
   }
-
-  const args = ['-y', '-ss', f(origin), '-i', input, '-filter_complex', parts.join(';'), '-map', '[vout]']
+  args.push('-filter_complex', parts.join(';'), '-map', '[vout]')
   if (withAudio) args.push('-map', '[ac]')
 
   switch (opts.format) {
@@ -207,6 +197,73 @@ export function buildExportArgs(opts: ExportOptions, input: string, output: stri
   }
   args.push('-progress', 'pipe:1', '-nostats', output)
   return args
+}
+
+/** First pass of a GIF: picks its 256 colors and saves them as a small picture. */
+export function buildPaletteArgs(opts: ExportOptions, input: string, palette: string): string[] {
+  const { inputs, parts } = cutAndJoin(opts, input, false)
+  parts.push('[vc]palettegen=stats_mode=diff[vout]')
+  return ['-y', ...inputs, '-filter_complex', parts.join(';'), '-map', '[vout]', '-frames:v', '1', '-update', '1', palette]
+}
+
+/** The filters that turn the clips into one picture stream [vc] and one sound stream [ac]. */
+function cutAndJoin(opts: ExportOptions, input: string, withAudio: boolean): { inputs: string[]; parts: string[] } {
+  const gif = opts.format === 'gif'
+  const fps = gif ? Math.min(opts.fps ?? 15, 15) : (opts.fps ?? 30)
+  const height = gif ? Math.min(opts.height ?? 480, 480) : opts.height
+  const f = (n: number): string => (Math.round(n * 1e5) / 1e5).toString()
+
+  // Stretches of clips that follow each other in the recording.
+  const runs: Array<Array<{ start: number; end: number }>> = []
+  let prev = Infinity
+  for (const s of opts.segments) {
+    if (s.end - s.start <= 0.05) continue
+    if (s.start < prev - 0.001) runs.push([])
+    runs[runs.length - 1].push(s)
+    prev = s.end
+  }
+  if (!runs.length) throw new Error('Nothing to export — every part of the clip has been removed.')
+
+  const inputs: string[] = []
+  const parts: string[] = []
+  runs.forEach((run, i) => {
+    const origin = run[0].start
+    // The file is open many times over: one decoding thread each keeps that light.
+    if (runs.length > 6) inputs.push('-threads', '1')
+    inputs.push('-ss', f(origin), '-t', f(run[run.length - 1].end - origin), '-i', input)
+    // Whole frames, so picture and sound are cut at the same moment and can't drift apart.
+    const cuts = run
+      .map((s) => ({ from: Math.round((s.start - origin) * fps), to: Math.round((s.end - origin) * fps) }))
+      .map((c) => ({ from: c.from, to: Math.max(c.to, c.from + 1) }))
+    // Sums of ranges, compared half a step early so rounding can't move a frame across a border.
+    const keep = (early: number): string => cuts.map((c) => `gte(t,${f(Math.max(0, c.from / fps - early))})*lt(t,${f(c.to / fps - early)})`).join('+')
+    const out = runs.length > 1 ? `v${i}` : 'vc'
+    const scale = height ? `,scale=-2:${height}:flags=lanczos` : ''
+    // The last fps= changes nothing in the picture; it tells the encoder the rate, which select= loses.
+    parts.push(`[${i}:v]fps=${fps}:start_time=0,select='${keep(0.5 / fps)}',setpts=N/${fps}/TB,fps=${fps}${scale}[${out}]`)
+    if (withAudio) {
+      const outA = runs.length > 1 ? `a${i}` : 'ac'
+      // Cut in steps of a millisecond; gaps in the recorded sound are filled with silence to stay in sync.
+      parts.push(
+        `[${i}:a]aresample=48000:async=1:first_pts=0,asetnsamples=n=${48000 * AUDIO_STEP}:p=0,aselect='${keep(AUDIO_STEP / 2)}',asetpts=N/SR/TB,asetnsamples=n=1024:p=0[${outA}]`
+      )
+    }
+  })
+  if (runs.length > 1) {
+    const labels = runs.map((_, i) => `[v${i}]${withAudio ? `[a${i}]` : ''}`).join('')
+    parts.push(`${labels}concat=n=${runs.length}:v=1:a=${withAudio ? 1 : 0}[vc]${withAudio ? '[ac]' : ''}`)
+  }
+  return { inputs, parts }
+}
+
+/** Says in plain words why an export failed. Exported for tests. */
+export function explainFailure(stderr: string): string {
+  if (/no space left|disk full|ENOSPC/i.test(stderr)) return 'The drive is full. Free up some space, then export again.'
+  if (/cannot allocate memory|out of memory|malloc|bad_alloc/i.test(stderr)) return 'Your PC ran out of memory. Close a few apps or games, then export again.'
+  if (/permission denied|EACCES|EPERM/i.test(stderr)) return 'Windows did not allow writing to your save folder. Choose another folder in Settings, then export again.'
+  if (/no such file|ENOENT/i.test(stderr)) return 'A file went missing during the export. Check that your save folder is still connected, then export again.'
+  if (/invalid data found|moov atom not found/i.test(stderr)) return 'This recording is damaged and could not be read completely.'
+  return 'The export did not finish. Your recording and edits are safe. Please try again.'
 }
 
 export function totalLength(opts: ExportOptions): number {

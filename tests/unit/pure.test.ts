@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { clampView, fitRect, fitView, followView, MIN_SPAN, panView, relativeDate, resLabel, stepFrame, tickStep, toAccelerator, zoomLevel, zoomView } from '../../src/renderer/src/lib/pure'
+import { MIN_SPAN, clampView, cropFor, fitRect, fitSize, fitView, followView, matchWindow, panView, relativeDate, resLabel, stepFrame, tickStep, toAccelerator, zoomLevel, zoomView } from '../../src/renderer/src/lib/pure'
 
 describe('tickStep (timeline labels)', () => {
   test.each([
@@ -115,5 +115,47 @@ describe('fitRect (no stretching when a window changes shape)', () => {
   })
   test('a very wide source is centred with bars top and bottom', () => {
     expect(fitRect(3840, 1080, 1920, 1080)).toEqual({ x: 0, y: 270, w: 1920, h: 540 })
+  })
+})
+
+describe('cropFor (the recorded area)', () => {
+  test('a normal area', () => {
+    expect(cropFor({ x: 192, y: 108, width: 960, height: 540 }, 1920, 1080)).toEqual({ x: 0.1, y: 0.1, w: 0.5, h: 0.5 })
+  })
+  test('never reaches past a screen that got smaller', () => {
+    const c = cropFor({ x: 1200, y: 600, width: 700, height: 400 }, 1280, 720)
+    expect(c.x + c.w).toBeLessThanOrEqual(1)
+    expect(c.y + c.h).toBeLessThanOrEqual(1)
+  })
+  test('records the whole screen when the area isn’t on it any more', () => {
+    expect(cropFor({ x: 3000, y: 100, width: 700, height: 400 }, 1280, 720)).toEqual({ x: 0, y: 0, w: 1, h: 1 })
+  })
+})
+
+describe('fitSize (area presets)', () => {
+  test('a vertical preset stays vertical on a screen that’s too short for it', () => {
+    const r = fitSize(1080, 1920, 1920, 1080)
+    expect(r.h).toBe(1080)
+    expect(r.w / r.h).toBeCloseTo(9 / 16)
+  })
+  test('never makes it bigger', () => expect(fitSize(1280, 720, 2560, 1440)).toEqual({ w: 1280, h: 720 }))
+})
+
+describe('matchWindow (finding the chosen window again)', () => {
+  const w = (id: string, name: string) => ({ id, name })
+  test('its id wins, even when the title changed', () => {
+    expect(matchWindow([w('1', 'Docs - Google Chrome'), w('2', 'YouTube - Google Chrome')], 'Inbox - Google Chrome', '2')?.id).toBe('2')
+  })
+  test('an id Windows gave to a different app isn’t trusted', () => {
+    expect(matchWindow([w('2', 'Notes - Notepad')], 'Inbox - Google Chrome', '2')).toBeNull()
+  })
+  test('after a restart: the same title, else the app’s only window', () => {
+    expect(matchWindow([w('8', 'a - App'), w('9', 'b - App')], 'b - App', '1')?.id).toBe('9')
+    expect(matchWindow([w('9', 'other.ts - Cursor')], 'main.ts - Cursor', '1')?.id).toBe('9')
+  })
+  test('doesn’t guess between several windows, or without a choice', () => {
+    expect(matchWindow([w('8', 'x - App'), w('9', 'y - App')], 'b - App', '1')).toBeNull()
+    expect(matchWindow([w('8', 'Game')], 'Other', '')).toBeNull()
+    expect(matchWindow([w('8', 'Game')], '', '')).toBeNull()
   })
 })

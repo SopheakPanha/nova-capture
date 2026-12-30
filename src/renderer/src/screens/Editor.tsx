@@ -1,23 +1,25 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { formatBytes, formatDuration, type Cut, type EditState, type ExportOptions, type ExportProgress, type Recording } from '@shared/types'
+import { formatBytes, formatDuration, type Clip, type EditState, type ExportOptions, type ExportProgress, type Recording } from '@shared/types'
 import {
-  addCut,
-  cutAt,
+  clipStart,
   defaultEdit,
-  isRemovedAt,
+  exportSegments,
   isUnchanged,
-  keptLength,
-  keptSegments,
-  MIN_PART,
-  playableTime,
-  restoreCutAt,
+  locate,
+  moveClip,
+  removeClip,
   sameEdit,
-  setIn,
-  setOut
+  sanitizeEdit,
+  setClipEnd,
+  setClipStart,
+  splitAt,
+  totalLength,
+  trimLeftOf,
+  trimRightOf
 } from '@shared/edit'
 import { Icon } from '../components/Icon'
 import { Segmented, Select, Thumb } from '../components/controls'
-import { useNav, useRecordings } from '../state'
+import { useNav, useRecordings, useSettings } from '../state'
 import { clampView, fitView, followView, panView, relativeDate, stepFrame, tickStep, zoomLevel, zoomView, type View } from '../lib/pure'
 
 const THUMBS = 24
@@ -143,7 +145,7 @@ function Picker(): ReactElement {
     <div className="page">
       <div>
         <h1 className="page-title">Editor</h1>
-        <p className="page-sub">Choose a recording to trim, cut and export.</p>
+        <p className="page-sub">Click a recording to cut it and export it.</p>
       </div>
       {loading ? (
         <div className="spinner" />
@@ -221,105 +223,110 @@ const Ruler = memo(function Ruler({ view }: { view: View }): ReactElement {
   )
 })
 
-const Filmstrip = memo(function Filmstrip({ thumbs, view, duration, width, aspect }: { thumbs: string[]; view: View; duration: number; width: number; aspect: number }): ReactElement {
-  const tileW = Math.max(48, Math.round(60 * aspect))
-  const n = width > 0 ? Math.ceil(width / tileW) : 0
-  return (
-    <div aria-hidden="true" style={{ height: 60, borderRadius: 10, overflow: 'hidden', display: 'flex', gap: 2, background: '#050A16' }}>
-      {Array.from({ length: n }, (_, i) => {
-        const t = view.start + (((i + 0.5) * tileW) / width) * view.span
-        const k = Math.min(THUMBS - 1, Math.max(0, Math.floor((t / Math.max(duration, 0.001)) * THUMBS)))
-        const src = thumbs[k]
-        return <span key={i} style={{ flex: `0 0 ${tileW - 2}px`, background: src ? `center / cover no-repeat url(${src})` : 'linear-gradient(180deg, #13223F, #0B1426)' }} />
-      })}
-    </div>
-  )
-})
+const WAVE_H = 30
+const FILM_H = 58
 
-const Waveform = memo(function Waveform({ peaks, view, duration, edit, width, hasAudio }: { peaks: number[]; view: View; duration: number; edit: EditState; width: number; hasAudio: boolean }): ReactElement {
+/** The sound of the visible part of a clip. `from` and `to` are positions in the recording. */
+const Wave = memo(function Wave({ peaks, from, to, duration, width }: { peaks: number[]; from: number; to: number; duration: number; width: number }): ReactElement {
   const ref = useRef<HTMLCanvasElement>(null)
-  const H = 36
   useLayoutEffect(() => {
     const c = ref.current
-    if (!c || !width) return
+    const w = Math.round(width)
+    if (!c || w < 1) return
     const dpr = window.devicePixelRatio || 1
-    c.width = Math.round(width * dpr)
-    c.height = Math.round(H * dpr)
+    c.width = Math.round(w * dpr)
+    c.height = Math.round(WAVE_H * dpr)
     const g = c.getContext('2d')
-    if (!g) return
+    if (!g || !peaks.length || !duration) return
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
-    g.clearRect(0, 0, width, H)
-    if (!peaks.length || !duration) return
-    const kept = getComputedStyle(c).getPropertyValue('--cyan').trim() || '#38CFFF'
-    const bar = 2
-    const gap = 1
-    for (let x = 0; x < width; x += bar + gap) {
-      const t0 = view.start + (x / width) * view.span
-      const t1 = view.start + ((x + bar) / width) * view.span
-      const i0 = Math.max(0, Math.floor((t0 / duration) * peaks.length))
-      const i1 = Math.max(i0 + 1, Math.ceil((t1 / duration) * peaks.length))
+    g.fillStyle = getComputedStyle(c).getPropertyValue('--cyan').trim() || '#38CFFF'
+    const at = (x: number): number => ((from + (x / w) * (to - from)) / duration) * peaks.length
+    for (let x = 0; x < w; x += 3) {
+      const i0 = Math.max(0, Math.floor(at(x)))
+      const i1 = Math.max(i0 + 1, Math.ceil(at(x + 2)))
       let p = 0
       for (let i = i0; i < i1 && i < peaks.length; i++) p = Math.max(p, peaks[i])
-      const h = Math.max(2, p * (H - 8))
-      g.fillStyle = isRemovedAt(edit, (t0 + t1) / 2) ? '#2A3A58' : kept
-      g.fillRect(x, (H - h) / 2, bar, h)
+      const h = Math.max(2, p * (WAVE_H - 6))
+      g.fillRect(x, (WAVE_H - h) / 2, 2, h)
     }
-  }, [peaks, view, duration, edit, width])
-  return (
-    <div aria-hidden="true" style={{ marginTop: 6, height: H, borderRadius: 10, background: 'rgba(8,15,31,.6)', overflow: 'hidden', position: 'relative' }}>
-      {hasAudio && peaks.length ? (
-        <canvas ref={ref} style={{ width: '100%', height: H, display: 'block' }} />
-      ) : (
-        <span style={{ position: 'absolute', left: 12, top: 10, fontSize: 11, color: 'var(--muted-2)' }}>{hasAudio ? 'Loading audio…' : 'No audio in this recording'}</span>
-      )}
-    </div>
-  )
+  }, [peaks, from, to, duration, width])
+  return <canvas ref={ref} aria-hidden="true" style={{ display: 'block', width: '100%', height: WAVE_H }} />
 })
 
-const CutsLayer = memo(function CutsLayer({ edit, view }: { edit: EditState; view: View }): ReactElement {
-  const pct = (x: number): number => ((x - view.start) / view.span) * 100
-  const dim = 'rgba(4,8,18,.72)'
+/**
+ * One clip on the timeline: its frames and its sound. `x` and `w` are its real position and
+ * width in pixels; only the part inside the visible timeline is drawn, however long it is.
+ */
+const ClipView = memo(function ClipView({
+  clip,
+  x,
+  w,
+  secPerPx,
+  viewW,
+  thumbs,
+  peaks,
+  duration,
+  aspect,
+  hasAudio
+}: {
+  clip: Clip
+  x: number
+  w: number
+  secPerPx: number
+  viewW: number
+  thumbs: string[]
+  peaks: number[]
+  duration: number
+  aspect: number
+  hasAudio: boolean
+}): ReactElement | null {
+  const L = Math.max(x, -40)
+  const R = Math.min(x + w, viewW + 40)
+  if (R - L < 0.5) return null
+  const tile = Math.max(44, Math.round(FILM_H * aspect))
+  const first = Math.floor((L - x) / tile)
+  const count = Math.ceil((R - x) / tile) - first
   return (
-    <>
-      <span aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.max(0, pct(edit.inT))}%`, background: dim, pointerEvents: 'none' }} />
-      <span aria-hidden="true" style={{ position: 'absolute', left: `${Math.min(100, pct(edit.outT))}%`, right: 0, top: 0, bottom: 0, background: dim, pointerEvents: 'none' }} />
-      {edit.cuts.map((c) => (
-        <span
-          key={`${c.start}-${c.end}`}
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            left: `${pct(c.start)}%`,
-            width: `${((c.end - c.start) / view.span) * 100}%`,
-            top: 0,
-            bottom: 0,
-            pointerEvents: 'none',
-            background: 'repeating-linear-gradient(135deg, rgba(4,8,18,.8) 0 8px, rgba(217,48,74,.28) 8px 10px)',
-            borderLeft: '1px solid rgba(255,120,140,.5)',
-            borderRight: '1px solid rgba(255,120,140,.5)'
-          }}
-        />
-      ))}
-    </>
+    <div className="clip-inner" style={{ left: L - x, width: R - L }}>
+      <div style={{ position: 'relative', height: FILM_H, overflow: 'hidden', background: '#050A16' }}>
+        {Array.from({ length: count }, (_, k) => {
+          const n = first + k
+          const time = clip.start + (n + 0.5) * tile * secPerPx
+          const src = thumbs[Math.min(THUMBS - 1, Math.max(0, Math.floor((time / Math.max(duration, 0.001)) * THUMBS)))]
+          return <span key={n} style={{ position: 'absolute', top: 0, bottom: 0, left: x + n * tile - L, width: tile, background: src ? `center / cover no-repeat url(${src})` : 'linear-gradient(180deg, #13223F, #0B1426)' }} />
+        })}
+      </div>
+      <div style={{ height: WAVE_H, background: 'rgba(22,60,120,.38)' }}>
+        {hasAudio && peaks.length > 0 && <Wave peaks={peaks} from={clip.start + (L - x) * secPerPx} to={clip.start + (R - x) * secPerPx} duration={duration} width={R - L} />}
+      </div>
+    </div>
   )
 })
 
 // ---------------------------------------------------------------------------
 
-type DragMode = 'pending' | 'select' | 'head' | 'in' | 'out' | 'selA' | 'selB' | 'overview'
+/** The timeline shows a little room after the last clip, so its edge can be dragged out. */
+const extent = (total: number): number => Math.max(total, 0.5) * 1.04
+
+type DragMode = 'head' | 'clip' | 'move' | 'left' | 'right' | 'overview'
 interface Drag {
   mode: DragMode
   x0: number
-  t0: number
+  /** The clip being dragged. */
+  i: number
   before: EditState
   view0: View
+  wasFit: boolean
 }
 
 function EditorView({ rec }: { rec: Recording }): ReactElement {
-  const { go } = useNav()
+  const { go, tour, setTour } = useNav()
+  const { settings } = useSettings()
   const videoRef = useRef<HTMLVideoElement>(null)
   const timelineRef = useRef<HTMLDivElement>(null)
+  /** Length of the recording itself. */
   const [duration, setDuration] = useState(rec.durationSec || 0)
+  /** The playhead, as a position in the edited video. */
   const [t, setT] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [vol, setVol] = useState(0.9)
@@ -327,8 +334,9 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
   const [edit, setEdit] = useState<EditState>(() => defaultEdit(rec.durationSec || 0))
   const [hist, setHist] = useState<EditState[]>([])
   const [fut, setFut] = useState<EditState[]>([])
-  const [sel, setSel] = useState<Cut | null>(null)
-  const [view, setView] = useState<View>(() => fitView(rec.durationSec || 0))
+  /** The selected clip. */
+  const [sel, setSel] = useState<number | null>(null)
+  const [view, setView] = useState<View>(() => fitView(extent(rec.durationSec || 0)))
   const [width, setWidth] = useState(0)
   const [hover, setHover] = useState<number | null>(null)
   const [peaks, setPeaks] = useState<number[]>([])
@@ -341,13 +349,32 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
   const [fileName, setFileName] = useState(`${rec.title} (edited)`)
   const [job, setJob] = useState<{ id: string; p: ExportProgress | null } | null>(null)
   const drag = useRef<Drag | null>(null)
+  /** What a drag looks like right now: pixels moved, or seconds the left edge moved. */
+  const [ghost, setGhost] = useState<{ mode: 'move' | 'left' | 'right'; i: number; dx: number; to: number; shift: number } | null>(null)
+  /** The clip the player is in. */
+  const cur = useRef(0)
+  const reloads = useRef(0)
   const frameRate = rec.fps && rec.fps <= 240 ? rec.fps : 30
+  const total = useMemo(() => totalLength(edit), [edit])
 
   const thumbs = useThumbnails(rec.mediaUrl, duration, THUMBS)
   const hoverFrame = useHoverFrame(rec.mediaUrl)
   useEffect(() => {
-    void window.nova.library.peaks(rec.id, 2000).then(setPeaks).catch(() => setPeaks([]))
+    void window.nova.library.peaks(rec.id, 4000).then(setPeaks).catch(() => setPeaks([]))
   }, [rec.id])
+
+  // ----- Playback. The player shows the recording; `t` says where that is in the edited video.
+  const v = (): HTMLVideoElement | null => videoRef.current
+  const seekIn = useCallback((e: EditState, time: number) => {
+    const all = totalLength(e)
+    const to = Math.max(0, Math.min(all, time))
+    const { index, source } = locate(e, to)
+    cur.current = index
+    if (videoRef.current) videoRef.current.currentTime = source
+    setT(to)
+    setView((vw) => followView(vw, to, extent(all)))
+  }, [])
+  const seek = (time: number): void => seekIn(edit, time)
 
   // ----- Saved edits: load them, then save every change automatically.
   const lastSaved = useRef<string>('null')
@@ -356,18 +383,18 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
     window.nova.library
       .getEdit(rec.id)
       .then((e) => {
-        if (!alive) return
-        if (e) {
-          setEdit(e)
-          lastSaved.current = JSON.stringify(e)
-        }
+        if (!alive || !e) return
+        setEdit(e)
+        lastSaved.current = JSON.stringify(e)
+        setView(fitView(extent(totalLength(e))))
+        seekIn(e, 0)
       })
       .catch(() => undefined)
       .finally(() => alive && setLoaded(true))
     return () => {
       alive = false
     }
-  }, [rec.id])
+  }, [rec.id, seekIn])
 
   const pendingSave = useRef<(() => Promise<void>) | null>(null)
   useEffect(() => {
@@ -394,33 +421,54 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
     const timer = setTimeout(() => void save(), 400)
     return () => clearTimeout(timer)
   }, [edit, loaded, duration, rec.id])
-  // Leaving the Editor saves straight away.
-  useEffect(() => () => void pendingSave.current?.(), [])
-
-  // ----- Undo history
-  const commit = useCallback((next: EditState | null, prev: EditState) => {
-    if (!next || sameEdit(next, prev)) return
-    setHist((h) => [...h.slice(-199), prev])
-    setFut([])
-    setEdit(next)
+  // Leaving the Editor, or closing the window, saves straight away.
+  useEffect(() => {
+    const flush = (): void => void pendingSave.current?.()
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      flush()
+    }
   }, [])
+
+  // The first time a video is opened here, show how editing works.
+  const showTour = loaded && !settings.tutorial.editor && settings.tutorial.start
+  useEffect(() => {
+    if (showTour) setTour('editor')
+  }, [showTour, setTour])
+
+  // ----- Changing the edit, with undo
+  const isFit = (vw: View, all: number): boolean => vw.start < 1e-6 && Math.abs(vw.span - extent(all)) < 1e-3
+  /** Shows a changed edit: the timeline stays fitted if it was, and the playhead goes to `time`. */
+  const show = (next: EditState, time: number, wasFit = isFit(view, total)): void => {
+    const all = totalLength(next)
+    setEdit(next)
+    setView((vw) => (wasFit ? fitView(extent(all)) : clampView(vw, extent(all))))
+    seekIn(next, time)
+  }
+  const commit = (next: EditState | null, time = t, before = edit, wasFit?: boolean): boolean => {
+    if (!next || sameEdit(next, before)) return false
+    setHist((h) => [...h.slice(-199), before])
+    setFut([])
+    show(next, time, wasFit)
+    return true
+  }
   const undo = (): void => {
     if (!hist.length) return
     setFut((f) => [...f, edit])
-    setEdit(hist[hist.length - 1])
     setHist((h) => h.slice(0, -1))
+    setSel(null)
+    show(hist[hist.length - 1], t)
   }
   const redo = (): void => {
     if (!fut.length) return
     setHist((h) => [...h, edit])
-    setEdit(fut[fut.length - 1])
     setFut((f) => f.slice(0, -1))
+    setSel(null)
+    show(fut[fut.length - 1], t)
   }
 
-  const kept = useMemo(() => keptSegments(edit), [edit])
-  const keptLen = useMemo(() => keptLength(edit), [edit])
-
-  // ----- Timeline width (for the filmstrip and waveform)
+  // ----- Timeline width
   useLayoutEffect(() => {
     const el = timelineRef.current
     if (!el) return
@@ -430,43 +478,40 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
     return () => ro.disconnect()
   }, [])
 
-  // ----- Playback
-  const v = (): HTMLVideoElement | null => videoRef.current
-  const seek = useCallback(
-    (time: number) => {
-      const el = videoRef.current
-      const d = el?.duration && isFinite(el.duration) ? el.duration : duration
-      const c = Math.max(0, Math.min(d, time))
-      if (el) el.currentTime = c
-      setT(c)
-      setView((vw) => followView(vw, c, d))
-    },
-    [duration]
-  )
+  /** Continues with the next clip; false when there is none. */
+  const nextClip = useCallback((e: EditState): boolean => {
+    const el = videoRef.current
+    const n = e.clips[cur.current + 1]
+    if (!el || !n) return false
+    cur.current++
+    // After a plain split the next clip simply goes on, so don't interrupt playback.
+    if (Math.abs(n.start - el.currentTime) > 0.04) el.currentTime = n.start
+    return true
+  }, [])
 
   useEffect(() => {
     if (!playing) return
     let raf = 0
     const loop = (): void => {
       const el = videoRef.current
-      if (el) {
-        const now = el.currentTime
-        // Skip over cut parts while playing, and stop at the end.
-        const next = playableTime(edit, now)
-        if (next === null) {
-          el.pause()
-          el.currentTime = Math.min(edit.outT, el.duration || edit.outT)
-        } else if (next - now > 0.01) {
-          el.currentTime = next
+      const c = edit.clips[cur.current]
+      if (el && c) {
+        let now = clipStart(edit, cur.current) + Math.max(0, el.currentTime - c.start)
+        if (el.currentTime >= c.end - 0.012) {
+          if (nextClip(edit)) now = clipStart(edit, cur.current)
+          else {
+            el.pause()
+            now = totalLength(edit)
+          }
         }
-        setT(el.currentTime)
-        setView((vw) => followView(vw, el.currentTime, duration))
+        setT(now)
+        setView((vw) => followView(vw, now, extent(totalLength(edit))))
       }
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [playing, edit, duration])
+  }, [playing, edit, nextClip])
 
   const togglePlay = (): void => {
     const el = v()
@@ -475,8 +520,8 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
       el.pause()
       return
     }
-    const from = playableTime(edit, el.currentTime)
-    el.currentTime = from === null || el.currentTime >= edit.outT - 0.05 ? (kept[0]?.start ?? edit.inT) : from
+    // From the start again once it has played to the end.
+    seek(t >= total - 0.05 ? 0 : t)
     void el.play()
   }
 
@@ -490,134 +535,120 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
   }, [rate])
 
   // ----- Editing actions
-  const selLen = sel ? sel.end - sel.start : 0
-  const selIsCut = !!sel && edit.cuts.some((c) => Math.abs(c.start - sel.start) < 0.002 && Math.abs(c.end - sel.end) < 0.002)
   const flash = (msg: string): void => setNotice(msg)
   useEffect(() => {
     if (!notice) return
-    const id = setTimeout(() => setNotice(null), 3500)
+    const id = setTimeout(() => setNotice(null), 4000)
     return () => clearTimeout(id)
   }, [notice])
 
-  const cutSelection = (): void => {
-    if (sel && selIsCut) {
-      commit(restoreCutAt(edit, sel.start + 0.001), edit)
-      setSel(null)
-      return
-    }
-    if (!sel || selLen < MIN_PART) {
-      // No selection: Delete inside a cut brings it back.
-      if (cutAt(edit, t)) commit(restoreCutAt(edit, t), edit)
-      else flash('Drag across the timeline to select the part you want to remove.')
-      return
-    }
-    const next = addCut(edit, sel, duration)
+  const split = (): void => {
+    const next = splitAt(edit, t)
     if (!next) {
-      flash("That would remove everything. Keep at least a little of the video.")
+      flash('Move the white line to where you want to split.')
       return
     }
-    commit(next, edit)
-    setSel(null)
-    // Continue from just after the cut, so you can watch the result.
-    seek(playableTime(next, sel.end) ?? sel.start)
+    commit(next)
+    setSel(locate(next, t).index)
   }
-  const restoreAll = (): void => commit({ ...edit, cuts: [] }, edit)
+  const remove = (): void => {
+    if (edit.clips.length < 2) {
+      flash('Split the video first, then delete the part you don’t want.')
+      return
+    }
+    if (sel === null) {
+      flash('Click the clip you want to delete first.')
+      return
+    }
+    // Continue where the clip was, to see how the new join looks.
+    commit(removeClip(edit, sel), clipStart(edit, sel))
+    setSel(null)
+  }
+  const deleteLeft = (): void => {
+    const { index } = locate(edit, t)
+    if (!commit(trimLeftOf(edit, t), clipStart(edit, index))) flash('There’s nothing to the left of the white line in this clip.')
+  }
+  const deleteRight = (): void => {
+    const next = trimRightOf(edit, t, duration)
+    // Stay on the last frame that's left, not on the clip after it.
+    if (!commit(next, next && t < totalLength(next) ? t : t - 1 / frameRate)) flash('There’s nothing to the right of the white line in this clip.')
+  }
   const reset = (): void => {
-    commit(defaultEdit(duration), edit)
+    commit(defaultEdit(duration), 0)
     setSel(null)
   }
-  const trimStartHere = (): void => commit(setIn(edit, t), edit)
-  const trimEndHere = (): void => commit(setOut(edit, t, duration), edit)
-  const markIn = (): void => setSel((s) => ({ start: t, end: s && s.end > t ? s.end : t }))
-  const markOut = (): void => setSel((s) => ({ start: s && s.start < t ? s.start : t, end: t }))
-  const zoomBy = (factor: number, anchor = t): void => setView((vw) => zoomView(vw, factor, anchor, duration))
+  const toEdge = (dir: -1 | 1): void => {
+    const edges = [...edit.clips.map((_, i) => clipStart(edit, i)), total]
+    const to = dir < 0 ? edges.filter((x) => x < t - 0.02).pop() : edges.find((x) => x > t + 0.02)
+    if (to !== undefined) seek(to)
+  }
+  const zoomBy = (factor: number, anchor = t): void => setView((vw) => zoomView(vw, factor, anchor, extent(total)))
 
   // ----- Keyboard shortcuts while the editor is open
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const target = e.target as HTMLElement
       const tag = target?.tagName
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || drag.current) return
       // Segmented controls use the arrow keys themselves.
       if (e.key.startsWith('Arrow') && target?.closest?.('[role="radiogroup"], [role="tablist"]')) return
       const k = e.key.toLowerCase()
-      const handled = (): void => e.preventDefault()
-      if (e.ctrlKey && k === 'z' && !e.shiftKey) {
-        handled()
-        undo()
-      } else if (e.ctrlKey && (k === 'y' || (e.shiftKey && k === 'z'))) {
-        handled()
-        redo()
-      } else if (e.ctrlKey || e.altKey || e.metaKey) {
-        return
-      } else if ((e.key === ' ' && tag !== 'BUTTON') || k === 'k') {
-        handled()
-        togglePlay()
-      } else if (k === 'j') seek(t - 5)
+      const run = (fn: () => void): void => {
+        e.preventDefault()
+        fn()
+      }
+      if (e.ctrlKey && k === 'z' && !e.shiftKey) run(undo)
+      else if (e.ctrlKey && (k === 'y' || (e.shiftKey && k === 'z'))) run(redo)
+      else if (e.ctrlKey && k === 'b') run(split)
+      else if (e.ctrlKey || e.altKey || e.metaKey) return
+      else if ((e.key === ' ' && tag !== 'BUTTON') || k === 'k') run(togglePlay)
+      else if (k === 's') split()
+      else if (k === 'q' || e.key === '[') deleteLeft()
+      else if (k === 'w' || e.key === ']') deleteRight()
+      else if (k === 'j') seek(t - 5)
       else if (k === 'l') seek(t + 5)
-      else if (e.key === 'ArrowLeft') {
-        handled()
-        seek(e.shiftKey ? t - 1 : stepFrame(t, frameRate, -1, duration))
-      } else if (e.key === 'ArrowRight') {
-        handled()
-        seek(e.shiftKey ? t + 1 : stepFrame(t, frameRate, 1, duration))
-      } else if (k === 'i') markIn()
-      else if (k === 'o') markOut()
-      else if (e.key === '[') trimStartHere()
-      else if (e.key === ']') trimEndHere()
-      else if (e.key === 'Delete' || e.key === 'Backspace') {
-        handled()
-        cutSelection()
-      } else if (e.key === 'Escape') setSel(null)
-      else if (e.key === 'Home') seek(edit.inT)
-      else if (e.key === 'End') seek(edit.outT)
+      else if (e.key === 'ArrowLeft') run(() => seek(e.shiftKey ? t - 1 : stepFrame(t, frameRate, -1, total)))
+      else if (e.key === 'ArrowRight') run(() => seek(e.shiftKey ? t + 1 : stepFrame(t, frameRate, 1, total)))
+      else if (e.key === 'ArrowUp') run(() => toEdge(-1))
+      else if (e.key === 'ArrowDown') run(() => toEdge(1))
+      else if (e.key === 'Delete' || e.key === 'Backspace') run(remove)
+      else if (e.key === 'Escape') setSel(null)
+      else if (e.key === 'Home') run(() => seek(0))
+      else if (e.key === 'End') run(() => seek(total))
       else if (e.key === '+' || e.key === '=') zoomBy(2)
       else if (e.key === '-' || e.key === '_') zoomBy(0.5)
-      else if (e.key === '0') setView(fitView(duration))
+      else if (e.key === '0') setView(fitView(extent(total)))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
 
   // ----- Timeline mouse handling
-  const rect = (): DOMRect | null => timelineRef.current?.getBoundingClientRect() ?? null
-  const timeAt = (clientX: number, vw: View = view): number => {
-    const r = rect()
-    if (!r || !duration) return 0
-    return Math.max(0, Math.min(duration, vw.start + ((clientX - r.left) / r.width) * vw.span))
+  const secPerPx = width ? view.span / width : 0
+  const xOf = (time: number): number => (secPerPx ? (time - view.start) / secPerPx : 0)
+  const timeAt = (clientX: number): number => {
+    const r = timelineRef.current?.getBoundingClientRect()
+    return r && r.width ? Math.max(0, Math.min(total, view.start + ((clientX - r.left) / r.width) * view.span)) : 0
   }
-  /**
-   * Snaps to the playhead, trim points and cut edges when within a few pixels. A trim
-   * handle being dragged doesn't snap to itself or the playhead (it would stick in place).
-   */
-  const snap = (time: number, skip?: 'in' | 'out'): number => {
-    const r = rect()
-    if (!r) return time
-    const tolerance = (7 / r.width) * view.span
-    let best = time
-    let bestD = tolerance
-    // While a trim handle is dragged the playhead follows it, so skip the playhead too.
-    const targets = [...(skip ? [] : [t]), ...(skip === 'in' ? [] : [edit.inT]), ...(skip === 'out' ? [] : [edit.outT]), ...edit.cuts.flatMap((x) => [x.start, x.end])]
-    for (const c of targets) {
-      const d = Math.abs(c - time)
-      if (d < bestD) {
-        best = c
-        bestD = d
-      }
-    }
-    return best
+  /** Sticks to the borders between clips when within a few pixels. */
+  const snap = (time: number): number => {
+    const near = [...edit.clips.map((_, i) => clipStart(edit, i)), total].find((x) => Math.abs(x - time) < 6 * secPerPx)
+    return near ?? time
   }
 
-  const begin = (mode: DragMode) => (e: React.PointerEvent) => {
-    if (e.button !== 0) return
-    e.preventDefault()
-    e.stopPropagation()
-    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    v()?.pause()
-    drag.current = { mode, x0: e.clientX, t0: timeAt(e.clientX), before: edit, view0: view }
-    setHover(null)
-    if (mode === 'head') seek(timeAt(e.clientX))
-  }
+  const begin =
+    (mode: DragMode, i = 0) =>
+    (e: React.PointerEvent): void => {
+      if (e.button !== 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+      v()?.pause()
+      drag.current = { mode, x0: e.clientX, i, before: edit, view0: view, wasFit: isFit(view, total) }
+      setHover(null)
+      if (mode === 'head') seek(snap(timeAt(e.clientX)))
+      if (mode === 'left' || mode === 'right') setSel(i)
+    }
 
   const onMove = (e: React.PointerEvent): void => {
     const d = drag.current
@@ -625,72 +656,62 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
       if (e.pointerType === 'mouse') {
         const time = timeAt(e.clientX)
         setHover(time)
-        hoverFrame.request(time)
+        hoverFrame.request(locate(edit, time).source)
       }
       return
     }
-    const time = timeAt(e.clientX)
-    switch (d.mode) {
-      case 'pending':
-      case 'select': {
-        // A drag (not just a click) selects the part between where it started and the pointer.
-        if (d.mode === 'pending') {
-          if (Math.abs(e.clientX - d.x0) < 4) return
-          d.mode = 'select'
-          d.t0 = snap(d.t0)
-        }
-        const end = snap(time)
-        setSel({ start: Math.min(d.t0, end), end: Math.max(d.t0, end) })
-        break
-      }
-      case 'selA':
-      case 'selB':
-        setSel((s) => {
-          if (!s) return s
-          const x = snap(time)
-          const other = d.mode === 'selA' ? s.end : s.start
-          return { start: Math.min(x, other), end: Math.max(x, other) }
-        })
-        break
-      case 'head':
-        seek(time)
-        break
-      case 'in': {
-        const x = snap(time, 'in')
-        setEdit((ed) => setIn(ed, x))
-        seek(Math.max(0, Math.min(x, edit.outT - 0.5)))
-        break
-      }
-      case 'out': {
-        const x = snap(time, 'out')
-        setEdit((ed) => setOut(ed, x, duration))
-        seek(Math.min(duration, Math.max(x, edit.inT + 0.5)))
-        break
-      }
-      case 'overview': {
-        const r = rect()
-        if (r) setView(panView(d.view0, ((e.clientX - d.x0) / r.width) * duration, duration))
-        break
-      }
+    const dx = e.clientX - d.x0
+    if (d.mode === 'clip') {
+      // A click selects; dragging moves the clip, or the playhead when there's only one clip.
+      if (Math.abs(dx) < 5) return
+      d.mode = d.before.clips.length > 1 ? 'move' : 'head'
+      if (d.mode === 'move') setSel(d.i)
+    }
+    const c = d.before.clips[d.i]
+    if (d.mode === 'head') seek(snap(timeAt(e.clientX)))
+    else if (d.mode === 'move') {
+      const at = timeAt(e.clientX)
+      const to = d.before.clips.reduce((n, k, i) => (i !== d.i && clipStart(d.before, i) + (k.end - k.start) / 2 < at ? n + 1 : n), 0)
+      setGhost({ mode: 'move', i: d.i, dx, to, shift: 0 })
+    } else if (d.mode === 'left') {
+      const next = setClipStart(d.before, d.i, c.start + dx * secPerPx)
+      setEdit(next)
+      setGhost({ mode: 'left', i: d.i, dx: 0, to: 0, shift: next.clips[d.i].start - c.start })
+      if (v()) v()!.currentTime = next.clips[d.i].start
+    } else if (d.mode === 'right') {
+      const next = setClipEnd(d.before, d.i, c.end + dx * secPerPx, duration)
+      setEdit(next)
+      setGhost({ mode: 'right', i: d.i, dx: 0, to: 0, shift: 0 })
+      if (v()) v()!.currentTime = Math.max(c.start, next.clips[d.i].end - 1 / frameRate)
+    } else if (d.mode === 'overview') {
+      const r = timelineRef.current?.getBoundingClientRect()
+      if (r) setView(panView(d.view0, (dx / r.width) * extent(total), extent(total)))
     }
   }
 
   const onUp = (e: React.PointerEvent): void => {
     const d = drag.current
+    const g = ghost
     drag.current = null
+    setGhost(null)
     if (!d) return
-    if (d.mode === 'pending') {
-      // A click: move the playhead there. Clicking a cut part selects it (Delete brings it back).
-      const time = timeAt(e.clientX)
-      const c = cutAt(edit, time)
-      setSel(c ? { ...c } : null)
-      seek(time)
-    } else if ((d.mode === 'in' || d.mode === 'out') && !sameEdit(d.before, edit)) {
-      setHist((h) => [...h.slice(-199), d.before])
-      setFut([])
-    } else if (d.mode === 'select' && sel && sel.end - sel.start < MIN_PART) {
-      setSel(null)
+    if (d.mode === 'clip') {
+      setSel(d.i)
+      seek(timeAt(e.clientX))
+    } else if (d.mode === 'move' && g) {
+      const next = moveClip(d.before, d.i, g.to)
+      if (commit(next, clipStart(next, g.to))) setSel(g.to)
+    } else if (d.mode === 'left' || d.mode === 'right') {
+      const edge = clipStart(edit, d.i) + (d.mode === 'left' ? 0 : edit.clips[d.i].end - edit.clips[d.i].start - 1 / frameRate)
+      if (!commit(edit, edge, d.before, d.wasFit)) seek(edge)
     }
+  }
+  /** Windows took the mouse away mid-drag: put things back. */
+  const onCancel = (): void => {
+    const d = drag.current
+    drag.current = null
+    setGhost(null)
+    if (d && (d.mode === 'left' || d.mode === 'right')) setEdit(d.before)
   }
 
   // Mouse wheel over the timeline: zoom around the pointer; Shift+wheel scrolls sideways.
@@ -699,17 +720,18 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
     if (!el) return
     const onWheel = (e: WheelEvent): void => {
       e.preventDefault()
+      if (drag.current) return
       const r = el.getBoundingClientRect()
       setView((vw) => {
         const horizontal = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)
-        if (horizontal) return panView(vw, ((e.shiftKey ? e.deltaY : e.deltaX) / r.width) * vw.span, duration)
+        if (horizontal) return panView(vw, ((e.shiftKey ? e.deltaY : e.deltaX) / r.width) * vw.span, extent(total))
         const anchor = vw.start + ((e.clientX - r.left) / r.width) * vw.span
-        return zoomView(vw, Math.exp(-e.deltaY * 0.0015), anchor, duration)
+        return zoomView(vw, Math.exp(-e.deltaY * 0.0015), anchor, extent(total))
       })
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [duration])
+  }, [total])
 
   // ----- Export
   useEffect(
@@ -722,28 +744,38 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
   const exporting = !!job && !job.p?.done
   const doExport = async (): Promise<void> => {
     if (exporting) return
-    const { jobId } = await window.nova.editor.export({
-      id: rec.id,
-      segments: kept.map((s) => ({ start: s.start, end: s.end })),
-      format: fmt,
-      height: height === 'orig' ? null : Number(height),
-      fps: fps === 'orig' ? null : Number(fps),
-      fileName: fileName.trim() || rec.title
-    })
-    setJob({ id: jobId, p: null })
+    try {
+      const { jobId } = await window.nova.editor.export({
+        id: rec.id,
+        segments: exportSegments(edit),
+        format: fmt,
+        height: height === 'orig' ? null : Number(height),
+        fps: fps === 'orig' ? null : Number(fps),
+        fileName: fileName.trim() || rec.title
+      })
+      setJob({ id: jobId, p: null })
+    } catch (err) {
+      const gone = /not found/i.test(String(err))
+      setJob({
+        id: '',
+        p: { jobId: '', percent: 0, done: true, outputPath: null, error: gone ? 'This recording is no longer in your folder. It may have been moved or deleted.' : 'The export could not start. Check that your save folder is connected and has free space.' }
+      })
+    }
   }
   const outH = height === 'orig' ? rec.height : Number(height)
   const rateMBs = (fmt === 'gif' ? 1.2 : fmt === 'webm' ? 0.55 : 0.75) * Math.max(0.15, (outH * outH * 16) / 9 / (1920 * 1080)) * (fps === '30' ? 0.75 : fps === '24' ? 0.65 : 1)
-  const est = keptLen * rateMBs * 1e6
+  const est = total * rateMBs * 1e6
 
   const pct = (x: number): number => (view.span ? ((x - view.start) / view.span) * 100 : 0)
-  const zoom = zoomLevel(view, duration)
+  const zoom = zoomLevel(view, extent(total))
   const heights = [2160, 1440, 1080, 720, 480].filter((h) => h < rec.height)
   const aspect = rec.width && rec.height ? rec.width / rec.height : 16 / 9
   const changed = !isUnchanged(edit, duration)
+  const trimming = ghost?.mode === 'left' || ghost?.mode === 'right'
 
   return (
-    <div style={{ padding: '16px 24px 20px', display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 1600, margin: '0 auto' }}>
+    // The whole editor fits the window: the preview takes the room that's left, the timeline is always in view.
+    <div style={{ height: '100%', minHeight: 500, padding: '14px 24px 16px', display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 1800, margin: '0 auto' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
         <div style={{ flex: '1 1 320px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
           <button className="link" style={{ color: 'var(--muted)', fontSize: 14 }} onClick={() => go({ name: 'library' })}>
@@ -756,38 +788,29 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
             {rec.fps ? ` · ${rec.fps} FPS` : ''}
           </span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: saveState === 'failed' ? 'var(--amber-text)' : 'var(--muted-2)', marginRight: 6 }}>
-            {saveState === 'failed' ? (
-              <>
-                <Icon name="warning" size={14} /> Couldn’t save edits
-              </>
-            ) : saveState === 'saving' ? (
-              'Saving…'
-            ) : changed ? (
-              <>
-                <Icon name="check" size={14} stroke={2.2} style={{ color: 'var(--green)' }} /> Edits saved
-              </>
-            ) : (
-              'No edits'
-            )}
-          </span>
-          <button className="icon-btn bordered t" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!hist.length} onClick={undo}>
-            <Icon name="undo" size={16} stroke={1.9} />
-          </button>
-          <button className="icon-btn bordered t" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!fut.length} onClick={redo}>
-            <Icon name="redo" size={16} stroke={1.9} />
-          </button>
-          <span aria-hidden="true" style={{ width: 1, height: 24, margin: '0 6px', background: 'rgba(140,175,255,.14)' }} />
-          <button className="btn btn-primary t" disabled={exporting || !kept.length} onClick={() => void doExport()}>
-            <Icon name="export" size={16} stroke={2} /> Export Video
-          </button>
-        </div>
+        <span role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: saveState === 'failed' ? 'var(--amber-text)' : 'var(--muted-2)' }}>
+          {saveState === 'failed' ? (
+            <>
+              <Icon name="warning" size={14} /> Couldn’t save edits
+            </>
+          ) : saveState === 'saving' ? (
+            'Saving…'
+          ) : changed ? (
+            <>
+              <Icon name="check" size={14} stroke={2.2} style={{ color: 'var(--green)' }} /> Edits saved
+            </>
+          ) : (
+            'No edits'
+          )}
+        </span>
+        <button className="btn btn-sm btn-primary t" disabled={exporting} onClick={() => void doExport()}>
+          <Icon name="export" size={15} stroke={2} /> {exporting ? `Exporting… ${job?.p?.percent ?? 0}%` : 'Export Video'}
+        </button>
       </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
-        <section aria-label="Preview" style={{ flex: '999 1 520px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ position: 'relative', width: '100%', aspectRatio: rec.width && rec.height ? `${rec.width} / ${rec.height}` : '16 / 9', maxHeight: 'calc(100vh - 500px)', minHeight: 200, borderRadius: 16, overflow: 'hidden', background: '#050A16', border: '1px solid rgba(140,175,255,.12)', boxShadow: '0 40px 80px -40px rgba(0,0,0,.9)' }}>
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 14 }}>
+        <section aria-label="Preview" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ position: 'relative', flex: 1, minHeight: 0, borderRadius: 14, overflow: 'hidden', background: '#050A16', border: '1px solid rgba(140,175,255,.12)' }}>
             <video
               ref={videoRef}
               src={rec.mediaUrl}
@@ -796,48 +819,54 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
               onLoadedMetadata={(e) => {
                 const d = e.currentTarget.duration
                 if (isFinite(d) && d > 0 && Math.abs(d - duration) > 0.01) {
+                  // The file knows its length best; the saved details can be slightly off.
+                  const next = isUnchanged(edit, duration) ? defaultEdit(d) : (sanitizeEdit(edit, d) ?? defaultEdit(d))
                   setDuration(d)
-                  setEdit((x) => (Math.abs(x.outT - (rec.durationSec || 0)) < 0.5 || x.outT > d ? { ...x, outT: Math.round(d * 1000) / 1000 } : x))
-                  setView((vw) => (zoomLevel(vw, duration) <= 1.001 ? fitView(d) : clampView(vw, d)))
+                  setEdit(next)
+                  setView(fitView(extent(totalLength(next))))
                 }
+                e.currentTarget.currentTime = locate(edit, t).source
+              }}
+              onError={(e) => {
+                // The player can give up when the PC is very busy; load the video again, up to three times.
+                const el = e.currentTarget
+                if (reloads.current++ < 3) setTimeout(() => el.isConnected && el.load(), 1000)
               }}
               onPlay={() => setPlaying(true)}
-              onPause={() => setPlaying(false)}
-              onTimeUpdate={(e) => !playing && setT(e.currentTarget.currentTime)}
-              style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block', cursor: 'pointer' }}
+              onPause={(e) => {
+                // The recording ended, but a clip from earlier in it can still follow.
+                if (e.currentTarget.ended && nextClip(edit)) void e.currentTarget.play()
+                else setPlaying(false)
+              }}
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block', cursor: 'pointer' }}
             />
-            {isRemovedAt(edit, t) && !(t >= edit.outT - 0.05 && t <= edit.outT + 0.05 && !cutAt(edit, t)) ? (
-              <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: 'rgba(4,8,18,.6)', fontSize: 13, color: 'var(--text-2)', pointerEvents: 'none' }}>
-                This part is cut and won’t be exported
-              </div>
-            ) : null}
-            <span className="badge" style={{ left: 12, top: 12 }}>{formatDuration(t, true)}</span>
           </div>
 
-          <div className="glass" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 14 }}>
-            <button className="icon-btn t" aria-label="Back 5 seconds" title="Back 5 s (J)" onClick={() => seek(t - 5)}>
-              <Icon name="back" size={16} />
-            </button>
-            <button className="icon-btn t" aria-label="Previous frame" title="Previous frame (←)" onClick={() => seek(stepFrame(t, frameRate, -1, duration))}>
-              <Icon name="chevronRight" size={16} stroke={2.2} style={{ transform: 'scaleX(-1)' }} />
-            </button>
-            <button className="icon-btn btn-primary t" style={{ width: 44, height: 44, borderRadius: '50%' }} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space or K)' : 'Play (Space or K)'} onClick={togglePlay}>
-              <Icon name={playing ? 'pause' : 'play'} size={16} />
-            </button>
-            <button className="icon-btn t" aria-label="Next frame" title="Next frame (→)" onClick={() => seek(stepFrame(t, frameRate, 1, duration))}>
-              <Icon name="chevronRight" size={16} stroke={2.2} />
-            </button>
-            <button className="icon-btn t" aria-label="Forward 5 seconds" title="Forward 5 s (L)" onClick={() => seek(t + 5)}>
-              <Icon name="forward" size={16} />
-            </button>
-            <span className="num" style={{ fontSize: 13, color: 'var(--text-2)', padding: '0 6px' }}>
-              <span style={{ color: '#fff', fontWeight: 600 }}>{formatDuration(t, true)}</span> / {formatDuration(duration, true)}
+          <div className="glass" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 14 }}>
+            <span className="num" style={{ fontSize: 13, color: 'var(--text-2)', minWidth: 116 }}>
+              <span style={{ color: 'var(--cyan-2)', fontWeight: 600 }}>{formatDuration(t, true)}</span> / {formatDuration(total, true)}
             </span>
-            <div style={{ flex: 1 }} />
+            <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6 }}>
+              <button className="icon-btn t" aria-label="Back 5 seconds" title="Back 5 s (J)" onClick={() => seek(t - 5)}>
+                <Icon name="back" size={16} />
+              </button>
+              <button className="icon-btn t" aria-label="Previous frame" title="Previous frame (←)" onClick={() => seek(stepFrame(t, frameRate, -1, total))}>
+                <Icon name="chevronRight" size={16} stroke={2.2} style={{ transform: 'scaleX(-1)' }} />
+              </button>
+              <button className="icon-btn btn-primary t" style={{ width: 42, height: 42, borderRadius: '50%' }} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'} onClick={togglePlay}>
+                <Icon name={playing ? 'pause' : 'play'} size={16} />
+              </button>
+              <button className="icon-btn t" aria-label="Next frame" title="Next frame (→)" onClick={() => seek(stepFrame(t, frameRate, 1, total))}>
+                <Icon name="chevronRight" size={16} stroke={2.2} />
+              </button>
+              <button className="icon-btn t" aria-label="Forward 5 seconds" title="Forward 5 s (L)" onClick={() => seek(t + 5)}>
+                <Icon name="forward" size={16} />
+              </button>
+            </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Icon name="speaker" size={16} style={{ color: 'var(--muted)' }} />
               <span className="sr-only">Preview volume</span>
-              <input className="range" type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => setVol(Number(e.target.value))} style={{ width: 90 }} />
+              <input className="range" type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => setVol(Number(e.target.value))} style={{ width: 80 }} />
             </label>
             <Select label="Playback speed" value={rate} onChange={setRate} style={{ width: 84 }}>
               <option value="0.5">0.5×</option>
@@ -851,13 +880,13 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
           </div>
         </section>
 
-        <aside aria-label="Export options" className="glass" style={{ flex: '1 1 280px', maxWidth: 340, display: 'flex', flexDirection: 'column', gap: 12, padding: 16, borderRadius: 18 }}>
+        <aside data-tour="export" aria-label="Export options" className="glass" style={{ flex: '0 0 clamp(250px, 22vw, 320px)', alignSelf: 'flex-start', maxHeight: '100%', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12, padding: 16, borderRadius: 18 }}>
           <h2 style={{ fontSize: 15, fontWeight: 600 }}>Output</h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
             {[
-              ['Start', formatDuration(edit.inT, true)],
-              ['End', formatDuration(edit.outT, true)],
-              ['Length', formatDuration(keptLen, true)]
+              ['Clips', String(edit.clips.length)],
+              ['Removed', formatDuration(Math.max(0, duration - total), true)],
+              ['Length', formatDuration(total, true)]
             ].map(([k, val], i) => (
               <div key={k} style={{ padding: 10, borderRadius: 10, background: i === 2 ? 'rgba(22,119,255,.12)' : 'rgba(8,15,31,.5)', display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span style={{ fontSize: 11, color: 'var(--muted-2)' }}>{k}</span>
@@ -935,183 +964,185 @@ function EditorView({ rec }: { rec: Recording }): ReactElement {
               </div>
             </div>
           ) : (
-            <button className="btn btn-primary t" style={{ height: 42 }} title="Saved to the Exports folder next to your recordings" disabled={!kept.length} onClick={() => void doExport()}>
+            <button className="btn btn-primary t" style={{ height: 42 }} title="Saved to the Exports folder next to your recordings" onClick={() => void doExport()}>
               Export Video
             </button>
           )}
         </aside>
       </div>
 
-      <section aria-label="Timeline" className="glass" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px 14px', borderRadius: 18 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <button className="btn btn-sm t" disabled={!selIsCut && selLen < MIN_PART && !cutAt(edit, t)} title={selIsCut ? 'Bring this part back (Delete)' : 'Remove the selected part (Delete)'} onClick={cutSelection}>
-            <Icon name={selIsCut || (!sel && cutAt(edit, t)) ? 'undo' : 'trash'} size={15} stroke={2} /> {selIsCut || (!sel && cutAt(edit, t)) ? 'Restore part' : 'Cut selection'}
+      <section aria-label="Timeline" className="glass" style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 16px 12px', borderRadius: 18 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+          <button className="icon-btn t" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!hist.length} onClick={undo}>
+            <Icon name="undo" size={17} stroke={1.9} />
           </button>
-          <button className="btn btn-sm t" title="Start the video at the playhead ([)" onClick={trimStartHere}>
-            <Icon name="trim" size={15} stroke={2} /> Trim start here
+          <button className="icon-btn t" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!fut.length} onClick={redo}>
+            <Icon name="redo" size={17} stroke={1.9} />
           </button>
-          <button className="btn btn-sm t" title="End the video at the playhead (])" onClick={trimEndHere}>
-            <Icon name="trim" size={15} stroke={2} /> Trim end here
-          </button>
-          {edit.cuts.length > 1 && (
-            <button className="btn btn-sm btn-ghost t" style={{ color: 'var(--muted)' }} onClick={restoreAll}>
-              Restore all cuts
+          <span aria-hidden="true" className="tl-sep" />
+          <div data-tour="tools" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+            <button className="btn btn-sm t" title="Split at the white line (Ctrl+B or S)" onClick={split}>
+              <Icon name="split" size={15} stroke={2} /> Split
             </button>
-          )}
+            <button className="btn btn-sm t" title="Remove everything before the white line in this clip (Q)" onClick={deleteLeft}>
+              <Icon name="trimLeft" size={16} stroke={2} /> Delete left
+            </button>
+            <button className="btn btn-sm t" title="Remove everything after the white line in this clip (W)" onClick={deleteRight}>
+              <Icon name="trimRight" size={16} stroke={2} /> Delete right
+            </button>
+            <button className="btn btn-sm t" title="Delete the selected clip (Delete)" onClick={remove} style={sel !== null && edit.clips.length > 1 ? { color: 'var(--red-text)', borderColor: 'rgba(255,84,104,.4)' } : undefined}>
+              <Icon name="trash" size={15} stroke={2} /> Delete
+            </button>
+          </div>
           <button className="btn btn-sm btn-ghost t" style={{ color: 'var(--muted)' }} disabled={!changed} onClick={reset} title="Go back to the original recording (you can undo this)">
             Reset
           </button>
           <span role="status" style={{ fontSize: 12, color: notice ? 'var(--amber-text)' : 'var(--muted-2)', paddingLeft: 6 }}>
-            {notice ??
-              (sel && selLen >= MIN_PART
-                ? `${formatDuration(selLen, true)} selected${selIsCut ? ' (cut)' : ''}`
-                : `${edit.cuts.length} cut${edit.cuts.length === 1 ? '' : 's'} · ${formatDuration(keptLen, true)} kept`)}
+            {notice ?? `${edit.clips.length} clip${edit.clips.length === 1 ? '' : 's'} · ${formatDuration(total, true)}`}
           </span>
           <div style={{ flex: 1 }} />
-          <span style={{ fontSize: 12, color: 'var(--muted-2)' }}>Zoom</span>
-          <button className="icon-btn bordered t" style={{ width: 30, height: 30 }} aria-label="Zoom out" title="Zoom out (−)" disabled={zoom <= 1.001} onClick={() => zoomBy(0.5)}>
-            <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1 }}>−</span>
+          <button className="icon-btn t" style={{ width: 30, height: 30 }} aria-label="Zoom out" title="Zoom out (−)" disabled={zoom <= 1.001} onClick={() => zoomBy(0.5)}>
+            <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>−</span>
           </button>
-          <span className="num" style={{ minWidth: 40, textAlign: 'center', fontSize: 12, color: 'var(--text-2)' }}>{zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)}×</span>
-          <button className="icon-btn bordered t" style={{ width: 30, height: 30 }} aria-label="Zoom in" title="Zoom in (+), or scroll on the timeline" disabled={view.span <= 0.5 + 1e-6} onClick={() => zoomBy(2)}>
-            <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1 }}>+</span>
+          <input
+            className="range"
+            aria-label="Timeline zoom"
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={extent(total) > 0.51 ? Math.log(zoom) / Math.log(extent(total) / 0.5) : 0}
+            onChange={(e) => {
+              const span = extent(total) / Math.pow(extent(total) / 0.5, Number(e.target.value))
+              setView((vw) => zoomView(vw, vw.span / span, t, extent(total)))
+            }}
+            style={{ width: 110 }}
+          />
+          <button className="icon-btn t" style={{ width: 30, height: 30 }} aria-label="Zoom in" title="Zoom in (+), or scroll on the timeline" disabled={view.span <= 0.5 + 1e-6} onClick={() => zoomBy(2)}>
+            <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>+</span>
           </button>
-          <button className="btn btn-sm btn-ghost t" disabled={zoom <= 1.001} onClick={() => setView(fitView(duration))} title="Show the whole recording (0)">
+          <button className="btn btn-sm btn-ghost t" disabled={zoom <= 1.001} onClick={() => setView(fitView(extent(total)))} title="Show the whole video (0)">
             Fit
           </button>
+          <button className="icon-btn t" style={{ width: 30, height: 30, fontWeight: 700 }} aria-label="How editing works" title="How editing works" disabled={!!tour} onClick={() => setTour('editor')}>
+            ?
+          </button>
         </div>
 
-        <div style={{ padding: '0 14px' }}>
-          <div
-            ref={timelineRef}
-            role="group"
-            aria-label="Timeline: drag to select a part, then press Delete to cut it"
-            style={{ position: 'relative', userSelect: 'none', touchAction: 'none' }}
-            onPointerDown={begin('pending')}
-            onPointerMove={onMove}
-            onPointerUp={onUp}
-            onPointerCancel={onUp}
-            onPointerLeave={() => setHover(null)}
-          >
-            <div onPointerDown={begin('head')}>
-              <Ruler view={view} />
-            </div>
-            <div style={{ position: 'relative', cursor: 'crosshair' }}>
-              <Filmstrip thumbs={thumbs} view={view} duration={duration} width={width} aspect={aspect} />
-              <Waveform peaks={peaks} view={view} duration={duration} edit={edit} width={width} hasAudio={rec.hasAudio} />
-              <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: 10, pointerEvents: 'none' }}>
-                <CutsLayer edit={edit} view={view} />
-              </div>
-
-              {sel && (
-                <>
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      left: `${pct(sel.start)}%`,
-                      width: `${Math.max(0.15, pct(sel.end) - pct(sel.start))}%`,
-                      top: -3,
-                      bottom: -3,
-                      pointerEvents: 'none',
-                      background: selIsCut ? 'rgba(255,120,140,.12)' : 'rgba(56,207,255,.16)',
-                      border: `2px solid ${selIsCut ? '#FF8FA0' : '#fff'}`,
-                      borderRadius: 6,
-                      boxShadow: '0 0 0 1px rgba(0,0,0,.35)'
-                    }}
-                  />
-                  {selLen >= MIN_PART && (
-                    <>
-                      <span aria-hidden="true" onPointerDown={begin('selA')} style={{ position: 'absolute', left: `calc(${pct(sel.start)}% - 6px)`, top: 18, height: 26, width: 12, borderRadius: 4, background: '#fff', cursor: 'ew-resize', zIndex: 2 }} />
-                      <span aria-hidden="true" onPointerDown={begin('selB')} style={{ position: 'absolute', left: `calc(${pct(sel.end)}% - 6px)`, top: 18, height: 26, width: 12, borderRadius: 4, background: '#fff', cursor: 'ew-resize', zIndex: 2 }} />
-                    </>
-                  )}
-                </>
-              )}
-
-              <button
-                aria-label={`Trim start, ${formatDuration(edit.inT, true)}`}
-                onPointerDown={begin('in')}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    const dir = e.key === 'ArrowLeft' ? -1 : 1
-                    commit(setIn(edit, e.shiftKey ? edit.inT + dir : stepFrame(edit.inT, frameRate, dir, duration)), edit)
-                  }
-                }}
-                style={{ position: 'absolute', left: `calc(${pct(edit.inT)}% - 12px)`, top: -2, bottom: -2, width: 14, padding: 0, border: 0, borderRadius: '8px 0 0 8px', background: 'var(--cyan)', cursor: 'ew-resize', display: pct(edit.inT) < -1 || pct(edit.inT) > 101 ? 'none' : 'grid', placeItems: 'center', boxShadow: '0 6px 18px -6px rgba(56,207,255,.8)', touchAction: 'none', zIndex: 2 }}
-              >
-                <span aria-hidden="true" style={{ width: 2, height: 22, borderRadius: 2, background: '#0B1426' }} />
-              </button>
-              <button
-                aria-label={`Trim end, ${formatDuration(edit.outT, true)}`}
-                onPointerDown={begin('out')}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    const dir = e.key === 'ArrowLeft' ? -1 : 1
-                    commit(setOut(edit, e.shiftKey ? edit.outT + dir : stepFrame(edit.outT, frameRate, dir, duration), duration), edit)
-                  }
-                }}
-                style={{ position: 'absolute', left: `calc(${pct(edit.outT)}% - 2px)`, top: -2, bottom: -2, width: 14, padding: 0, border: 0, borderRadius: '0 8px 8px 0', background: 'var(--cyan)', cursor: 'ew-resize', display: pct(edit.outT) < -1 || pct(edit.outT) > 101 ? 'none' : 'grid', placeItems: 'center', boxShadow: '0 6px 18px -6px rgba(56,207,255,.8)', touchAction: 'none', zIndex: 2 }}
-              >
-                <span aria-hidden="true" style={{ width: 2, height: 22, borderRadius: 2, background: '#0B1426' }} />
-              </button>
-            </div>
-
-            {hover !== null && (
-              <div aria-hidden="true" style={{ position: 'absolute', left: `${pct(hover)}%`, top: 22, bottom: 0, width: 0, pointerEvents: 'none', zIndex: 4 }}>
-                <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, borderLeft: '1px dashed rgba(255,255,255,.55)' }} />
-                <div style={{ position: 'absolute', bottom: 'calc(100% + 30px)', left: pct(hover) > 85 ? -168 : pct(hover) < 15 ? 8 : -80, width: 160, padding: 4, borderRadius: 10, background: '#0B1426', border: '1px solid rgba(140,175,255,.25)', boxShadow: '0 16px 40px -12px rgba(0,0,0,.9)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <canvas ref={hoverFrame.canvasRef} width={152} height={Math.round(152 / aspect)} style={{ width: 152, height: Math.round(152 / aspect), borderRadius: 6, background: '#050A16' }} />
-                  <span className="num" style={{ fontSize: 11, textAlign: 'center', color: isRemovedAt(edit, hover) ? 'var(--red-text)' : 'var(--text-2)' }}>
-                    {formatDuration(hover, true)}
-                    {isRemovedAt(edit, hover) ? ' · cut' : ''}
-                  </span>
+        <div
+          ref={timelineRef}
+          data-tour="timeline"
+          role="group"
+          aria-label="Timeline"
+          style={{ position: 'relative', userSelect: 'none', touchAction: 'none' }}
+          onPointerDown={begin('head')}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onCancel}
+          onPointerLeave={() => setHover(null)}
+        >
+          <Ruler view={view} />
+          <div style={{ position: 'relative', height: FILM_H + WAVE_H + 4, overflow: 'hidden', borderRadius: 8, background: 'rgba(8,15,31,.6)' }}>
+            {edit.clips.map((c, i) => {
+              const moving = ghost?.mode === 'move' && ghost.i === i
+              // While the left edge is dragged, the clip's right side stays where it is; the gap closes on release.
+              const shift = ghost?.mode === 'left' && i >= ghost.i ? ghost.shift : 0
+              const x = xOf(clipStart(edit, i) + shift)
+              const w = secPerPx ? (c.end - c.start) / secPerPx : 0
+              if (x + w < -60 || x > width + 60) return null
+              const on = sel === i
+              return (
+                <div
+                  key={i}
+                  role="button"
+                  tabIndex={-1}
+                  aria-label={`Clip ${i + 1}, ${formatDuration(c.end - c.start, true)}`}
+                  aria-pressed={on}
+                  className={`clip ${on ? 'on' : ''} ${moving ? 'moving' : ''}`}
+                  onPointerDown={begin('clip', i)}
+                  style={{ left: x, width: Math.max(2, w - 2), transform: moving ? `translateX(${ghost.dx}px)` : undefined, zIndex: moving ? 4 : on ? 2 : 1 }}
+                >
+                  <ClipView clip={c} x={x} w={w - 2} secPerPx={secPerPx} viewW={width} thumbs={thumbs} peaks={peaks} duration={duration} aspect={aspect} hasAudio={rec.hasAudio} />
+                  {w > 14 &&
+                    (['left', 'right'] as const).map((side) => (
+                      <span
+                        key={side}
+                        role="slider"
+                        tabIndex={on ? 0 : -1}
+                        aria-label={`${side === 'left' ? 'Start' : 'End'} of clip ${i + 1}`}
+                        aria-valuemin={0}
+                        aria-valuemax={Math.round(duration * 10) / 10}
+                        aria-valuenow={Math.round((side === 'left' ? c.start : c.end) * 10) / 10}
+                        aria-valuetext={formatDuration(side === 'left' ? c.start : c.end, true)}
+                        className={`clip-edge ${side}`}
+                        onPointerDown={begin(side, i)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+                          e.preventDefault()
+                          e.stopPropagation()
+                          const by = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / frameRate)
+                          if (side === 'left') commit(setClipStart(edit, i, c.start + by), clipStart(edit, i))
+                          else {
+                            const next = setClipEnd(edit, i, c.end + by, duration)
+                            commit(next, clipStart(next, i) + next.clips[i].end - next.clips[i].start - 1 / frameRate)
+                          }
+                        }}
+                      />
+                    ))}
                 </div>
-              </div>
-            )}
-
-            <div
-              role="slider"
-              tabIndex={0}
-              aria-label="Playhead"
-              aria-valuemin={0}
-              aria-valuemax={Math.round(duration)}
-              aria-valuenow={Math.round(t)}
-              aria-valuetext={formatDuration(t, true)}
-              onPointerDown={begin('head')}
-              style={{ position: 'absolute', left: `${pct(t)}%`, top: 0, bottom: -6, width: 0, cursor: 'grab', zIndex: 3, touchAction: 'none', display: pct(t) < -0.5 || pct(t) > 100.5 ? 'none' : undefined }}
-            >
-              <span aria-hidden="true" style={{ position: 'absolute', left: -1, top: 18, bottom: 0, width: 2, background: '#fff', boxShadow: '0 0 12px rgba(255,255,255,.6)' }} />
-              <span className="num" aria-hidden="true" style={{ position: 'absolute', left: -30, top: -4, width: 60, height: 20, borderRadius: 6, background: '#fff', color: '#0B1426', fontSize: 11, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
-                {formatDuration(t, view.span < 20)}
-              </span>
-              <span aria-hidden="true" style={{ position: 'absolute', left: -5, top: 12, width: 10, height: 10, background: '#fff', transform: 'rotate(45deg)', borderRadius: 2 }} />
-            </div>
-          </div>
-
-          {/* Where the zoomed-in view is within the whole recording; drag to move along. */}
-          <div aria-hidden="true" style={{ position: 'relative', height: 6, marginTop: 10, borderRadius: 3, background: zoom > 1.001 ? 'rgba(140,175,255,.1)' : 'transparent' }}>
-            {zoom > 1.001 && (
+              )
+            })}
+            {ghost?.mode === 'move' && ghost.to !== ghost.i && (
               <span
-                onPointerDown={(e) => {
-                  e.preventDefault()
-                  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-                  drag.current = { mode: 'overview', x0: e.clientX, t0: 0, before: edit, view0: view }
-                }}
-                onPointerMove={onMove}
-                onPointerUp={onUp}
-                style={{ position: 'absolute', left: `${(view.start / duration) * 100}%`, width: `${Math.max(2, (view.span / duration) * 100)}%`, top: 0, bottom: 0, borderRadius: 3, background: 'rgba(140,175,255,.45)', cursor: 'grab' }}
+                aria-hidden="true"
+                className="clip-drop"
+                style={{ left: xOf(ghost.to < ghost.i ? clipStart(edit, ghost.to) : clipStart(edit, ghost.to + 1)) - 2 }}
               />
             )}
+            {!rec.hasAudio && <span style={{ position: 'absolute', zIndex: 3, left: 10, bottom: 9, fontSize: 11, color: 'var(--muted-2)', pointerEvents: 'none' }}>No sound in this recording</span>}
+          </div>
+
+          {hover !== null && (
+            <div aria-hidden="true" style={{ position: 'absolute', left: `${pct(hover)}%`, top: 22, bottom: 0, width: 0, pointerEvents: 'none', zIndex: 5 }}>
+              <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, borderLeft: '1px dashed rgba(255,255,255,.45)' }} />
+              <div style={{ position: 'absolute', bottom: 'calc(100% + 26px)', left: pct(hover) > 85 ? -168 : pct(hover) < 15 ? 8 : -80, width: 160, padding: 4, borderRadius: 10, background: '#0B1426', border: '1px solid rgba(140,175,255,.25)', boxShadow: '0 16px 40px -12px rgba(0,0,0,.9)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <canvas ref={hoverFrame.canvasRef} width={152} height={Math.round(152 / aspect)} style={{ width: 152, height: Math.round(152 / aspect), borderRadius: 6, background: '#050A16' }} />
+                <span className="num" style={{ fontSize: 11, textAlign: 'center', color: 'var(--text-2)' }}>{formatDuration(hover, true)}</span>
+              </div>
+            </div>
+          )}
+
+          <div
+            role="slider"
+            tabIndex={0}
+            aria-label="Playhead"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(total)}
+            aria-valuenow={Math.round(t)}
+            aria-valuetext={formatDuration(t, true)}
+            onPointerDown={begin('head')}
+            style={{ position: 'absolute', left: `${pct(t)}%`, top: 0, bottom: -4, width: 0, cursor: 'ew-resize', zIndex: 6, touchAction: 'none', display: trimming || pct(t) < -0.5 || pct(t) > 100.5 ? 'none' : undefined }}
+          >
+            {/* Only the flag can be grabbed; the line lets clicks through to the clips. */}
+            <span aria-hidden="true" style={{ position: 'absolute', left: -1, top: 14, bottom: 0, width: 2, background: '#fff', boxShadow: '0 0 0 1px rgba(0,0,0,.35)', pointerEvents: 'none' }} />
+            <span className="num" aria-hidden="true" style={{ position: 'absolute', left: -28, top: -2, width: 56, height: 18, borderRadius: 6, background: '#fff', color: '#0B1426', fontSize: 11, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
+              {formatDuration(t, true)}
+            </span>
           </div>
         </div>
-        <div style={{ fontSize: 12, color: 'var(--muted-2)', lineHeight: 1.7 }}>
-          <b style={{ color: 'var(--text-2)', fontWeight: 600 }}>Drag</b> across the timeline to select, then <kbd className="kbd-inline">Delete</kbd> to cut it · click a cut to select it, <kbd className="kbd-inline">Delete</kbd> brings it back · <b style={{ color: 'var(--text-2)', fontWeight: 600 }}>scroll</b> to zoom · <kbd className="kbd-inline">←</kbd> <kbd className="kbd-inline">→</kbd> one frame · <kbd className="kbd-inline">J</kbd> <kbd className="kbd-inline">K</kbd> <kbd className="kbd-inline">L</kbd> back / play / forward · <kbd className="kbd-inline">I</kbd> <kbd className="kbd-inline">O</kbd> mark a selection · <kbd className="kbd-inline">[</kbd> <kbd className="kbd-inline">]</kbd> trim · edits save automatically
-        </div>
+
+        {/* Where the zoomed-in view is within the whole video; drag to move along. */}
+        {zoom > 1.001 && (
+          <div aria-hidden="true" style={{ position: 'relative', height: 8, borderRadius: 4, background: 'rgba(140,175,255,.1)' }}>
+            <span
+              onPointerDown={begin('overview')}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onCancel}
+              style={{ position: 'absolute', left: `${(view.start / extent(total)) * 100}%`, width: `${Math.max(2, (view.span / extent(total)) * 100)}%`, top: 0, bottom: 0, borderRadius: 4, background: 'rgba(140,175,255,.45)', cursor: 'grab' }}
+            />
+          </div>
+        )}
       </section>
     </div>
   )

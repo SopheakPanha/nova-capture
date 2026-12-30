@@ -1,10 +1,10 @@
 import type { CSSProperties, ReactElement } from 'react'
-import { formatDuration, type CaptureMode } from '@shared/types'
+import { formatDuration, shortcutText, type CaptureMode } from '@shared/types'
 import { Icon, type IconName } from '../components/Icon'
 import { Thumb } from '../components/controls'
 import { quickStart } from '../recorder/quickStart'
-import { privacyUrl } from '../recorder/media'
-import { deviceLabel, useDevices, useNav, useRecorder, useRecordings, useSettings } from '../state'
+import { useMediaAccess } from '../components/Access'
+import { deviceLabel, useDevices, useGuardedStart, useNav, useRecorder, useRecordings, useSettings } from '../state'
 import { relativeDate } from '../lib/pure'
 
 const MODES: Array<{ mode: CaptureMode; title: string; desc: string; icon: IconName }> = [
@@ -146,7 +146,9 @@ function DeviceCard({
 
 export function Home(): ReactElement {
   const { settings, update } = useSettings()
-  const { go } = useNav()
+  const { go, setAccess } = useNav()
+  const access = useMediaAccess()
+  const guardedStart = useGuardedStart()
   const rec = useRecorder()
   const devices = useDevices()
   const { recordings } = useRecordings()
@@ -156,7 +158,10 @@ export function Home(): ReactElement {
   const cam = devices.cams.find((d) => d.deviceId === settings.webcam.deviceId) ?? devices.cams[0]
   const camMissing = settings.webcam.enabled && devices.cams.length === 0
   const micMissing = settings.audio.micEnabled && devices.mics.length === 0
-  const allReady = !camMissing && !micMissing
+  // Windows still lists a device it won't let us use, so "found" doesn't mean "working".
+  const micBlocked = settings.audio.micEnabled && access.microphone === 'denied'
+  const camBlocked = settings.webcam.enabled && access.camera === 'denied'
+  const allReady = !camMissing && !micMissing && !micBlocked && !camBlocked
 
   const modeLabel = { screen: 'Full screen', window: 'Window', area: 'Custom area' }[settings.capture.mode]
   const lastUsed = [
@@ -209,11 +214,11 @@ export function Home(): ReactElement {
             Capture your screen, voice, system audio and webcam in one take — then trim it and share it in seconds.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, paddingTop: 6 }}>
-            <button className="btn btn-lg btn-primary t" disabled={busy} onClick={() => void quickStart(settings, update, go)}>
+            <button className="btn btn-lg btn-primary t" disabled={busy} onClick={() => guardedStart(() => void quickStart(settings, update, go))}>
               <Icon name="record" size={18} stroke={2} />
               New Recording
               <span style={{ marginLeft: 4, padding: '2px 7px', borderRadius: 6, background: 'rgba(255,255,255,.16)', fontSize: 12, fontWeight: 500 }}>
-                Ctrl+Shift+R
+                {shortcutText(settings.shortcuts.toggleRecord)}
               </span>
             </button>
             <button className="btn btn-lg t" style={{ fontWeight: 500 }} onClick={() => go({ name: 'studio' })}>
@@ -306,11 +311,17 @@ export function Home(): ReactElement {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
           {!settings.audio.micEnabled ? (
             <DeviceCard icon="micOff" title="Microphone" device="Turned off for recordings" status="Off" tone="off" />
-          ) : micMissing ? (
-            <DeviceCard icon="micOff" title="No microphone found" device="Plug in a microphone or allow access in Windows Privacy settings." status="Not detected" tone="warn">
+          ) : micMissing || micBlocked ? (
+            <DeviceCard
+              icon="micOff"
+              title={micBlocked ? 'Microphone blocked' : 'No microphone found'}
+              device={micBlocked ? 'Windows isn’t letting Orbicap use it, so your voice won’t be recorded.' : 'Plug in a microphone, or allow Orbicap to use yours.'}
+              status={micBlocked ? 'Needs your permission' : 'Not detected'}
+              tone="warn"
+            >
               <div style={{ display: 'flex', gap: 8, paddingTop: 6 }}>
-                <button className="btn btn-sm t" onClick={devices.refresh}>Try again</button>
-                <button className="btn btn-sm t" onClick={() => window.nova.win.openExternal(privacyUrl('microphone'))}>Privacy settings</button>
+                <button className="btn btn-sm btn-primary t" onClick={() => setAccess({})}>Allow access</button>
+                {!micBlocked && <button className="btn btn-sm t" onClick={devices.refresh}>Try again</button>}
               </div>
             </DeviceCard>
           ) : (
@@ -319,11 +330,17 @@ export function Home(): ReactElement {
 
           {!settings.webcam.enabled ? (
             <DeviceCard icon="cameraOff" title="Webcam" device="Turned off for recordings" status="Off" tone="off" />
-          ) : camMissing ? (
-            <DeviceCard icon="cameraOff" title="Webcam not detected" device="Plug in a camera, or allow camera access in Windows Privacy settings. You can still record without it." status="Not detected" tone="warn">
+          ) : camMissing || camBlocked ? (
+            <DeviceCard
+              icon="cameraOff"
+              title={camBlocked ? 'Camera blocked' : 'Webcam not detected'}
+              device={camBlocked ? 'Windows isn’t letting Orbicap use it, so you won’t be in the video.' : 'Plug in a camera, or allow Orbicap to use yours. You can still record without it.'}
+              status={camBlocked ? 'Needs your permission' : 'Not detected'}
+              tone="warn"
+            >
               <div style={{ display: 'flex', gap: 8, paddingTop: 6 }}>
-                <button className="btn btn-sm t" onClick={devices.refresh}>Try again</button>
-                <button className="btn btn-sm t" onClick={() => window.nova.win.openExternal(privacyUrl('webcam'))}>Privacy settings</button>
+                <button className="btn btn-sm btn-primary t" onClick={() => setAccess({})}>Allow access</button>
+                {!camBlocked && <button className="btn btn-sm t" onClick={devices.refresh}>Try again</button>}
               </div>
             </DeviceCard>
           ) : (

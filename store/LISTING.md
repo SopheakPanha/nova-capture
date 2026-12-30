@@ -1,6 +1,6 @@
 # Microsoft Store listing
 
-Copy these into Partner Center. Everything here describes what version 1.0.0 really does.
+Copy these into Partner Center. Everything here describes what version 1.1.1 really does.
 
 ## Properties
 
@@ -24,12 +24,14 @@ RECORD
 • Full screen, one window or a custom area, up to 4K and 60 FPS
 • Microphone, system audio and webcam together, each with its own controls
 • A small floating toolbar you can see but your viewers can't
-• Pause, mute or take a screenshot from any app with keyboard shortcuts
+• Give your webcam a shape and a frame color of your own
+• Pause, mute or take a screenshot from any app while you record, with keyboard shortcuts
 • Uses your graphics card to encode when it can, to keep games smooth
 
 EDIT
-• Drag across the timeline and press Delete to cut a part out
-• Trim the start and end, step frame by frame and zoom the timeline
+• Split a video into clips, delete the ones you don't want and the gap closes by itself
+• Drag a clip's edge to trim it, or drag the clip to change the order
+• Step frame by frame and zoom the timeline
 • Edits save by themselves and never change your original recording
 • Export to MP4, WebM, MOV or GIF
 
@@ -43,6 +45,18 @@ RELIABLE
 
 Some apps and videos with copy protection appear black when recorded. Please ask before recording other people.
 
+## What's new in this version (1.1.1)
+
+• Fixed: exporting a longer video with cuts could fail with "Conversion failed!"
+• Asks for your microphone and camera the first time, and shows exactly what to switch on when Windows is blocking them
+• New editor: split, delete, trim and move clips. Gaps close by themselves
+• Choose the color of your webcam's frame
+• Open a recording with one click in the Library
+• A quick tutorial for recording and for editing
+• Shortcuts no longer take keys away from other apps when you aren't recording
+• A clear warning when your voice, webcam or PC sound isn't being recorded
+• Many smaller fixes
+
 ## Short description
 
 Record your screen, microphone, system audio and webcam, then cut and export. Everything stays on your PC.
@@ -52,7 +66,7 @@ Record your screen, microphone, system audio and webcam, then cut and export. Ev
 - Record the full screen, a window or any area
 - Microphone, system audio and webcam together
 - Floating toolbar that stays out of your recording
-- Timeline editor with cuts, trimming and frame stepping
+- Timeline editor: split, delete, trim and reorder clips
 - Export to MP4, WebM, MOV or GIF
 - No account, ads, watermark or time limit
 
@@ -81,4 +95,4 @@ Category: utility. Answer **No** to violence, sexual content, language, drugs, g
 
 **Notes for certification:**
 
-> No account or internet connection is needed. To test: open the app, click New Recording, wait for the 3-second countdown, then click Stop on the floating toolbar. In the "Recording saved" window click Open in Editor, drag across the timeline, press Delete, then click Export Video. A microphone and webcam are optional. Closing the window keeps the app in the system tray; right-click the tray icon and choose Quit to exit. The app stays offline. Recordings are saved in Videos\Orbicap.
+> No account or internet connection is needed. To test: open the app and allow the microphone and camera (or press Skip), click New Recording, wait for the 3-second countdown, then click Stop on the floating toolbar. In the "Recording saved" window click Open in Editor. Move the playhead, press Split, click one of the two clips, press Delete, then click Export Video. A microphone and webcam are optional. Closing the window keeps the app in the system tray; right-click the tray icon and choose Quit to exit. The app stays offline. Recordings are saved in Videos\Orbicap.

@@ -9,7 +9,7 @@ existing links still work.*
 
 ![Orbicap Studio: live preview and recording settings](docs/screenshots/record.webp)
 
-![Orbicap Editor: trim and cut on the timeline](docs/screenshots/editor.webp)
+![Orbicap Editor: split, delete and move clips on the timeline](docs/screenshots/editor.webp)
 
 ---
 
@@ -48,7 +48,7 @@ You need **Node.js 20 or newer** (the LTS version is ideal).
 npm run build:win
 ```
 
-The installer appears in `dist\` as **Orbicap Setup 1.0.0.exe**. It isn't
+The installer appears in `dist\` as **Orbicap Setup 1.1.1.exe**. It isn't
 code-signed, so Windows SmartScreen will warn the first time — choose
 **More info → Run anyway**. If your PC uses **Smart App Control**, it may block this unsigned
 installer completely. The Microsoft Store version doesn't have that problem.
@@ -70,16 +70,25 @@ PC with Developer Mode on, `npm run build:store` makes the same file. The full c
 | Mute mic / toggle webcam | Toolbar buttons, **Ctrl+Shift+M** / **Ctrl+Shift+W** |
 | Show / hide the floating toolbar | **Ctrl+Shift+H** |
 | Move the webcam overlay | Drag it in the Studio preview; drag the blue dot to resize |
+| Change the webcam's frame color | Studio → Webcam → **Frame color** (or Settings → Webcam) |
+| Allow the microphone and camera | Asked on the first start; later in Settings → Webcam → **Check access** |
+| See the quick tutorial again | Settings → About and Privacy → **Show tutorial**; in the Editor, the **?** button |
 | Hide the toolbar while playing a full-screen game | **Ctrl+Shift+H** (lightest for games) |
+
+Only **Ctrl+Shift+R** works all the time. The other shortcuts are active while you record, so they
+don't take keys away from other apps.
 
 ### Editing
 
+Click a recording once in the Library to open it. A video is a row of clips, like in CapCut.
+
 | Action | How |
 | --- | --- |
-| Cut out a part | **Drag across the timeline** to select it, then press **Delete** (or **Cut selection**) |
-| Bring a cut back | Click the striped part to select it, then **Delete** (or **Restore part**) |
-| Trim the start / end | Drag the cyan handles, or **[** / **]** to trim at the playhead |
-| Mark a selection while watching | **I** marks its start, **O** its end |
+| Cut out a part | **Split** (**Ctrl+B** or **S**) where it starts and where it ends, click the piece, press **Delete**. The gap closes by itself |
+| Trim a clip | Click it and drag its edge. Drag the edge back out to bring back what was trimmed |
+| Trim at the playhead | **Q** deletes everything to the left in this clip, **W** everything to the right |
+| Change the order | Drag a clip to another place |
+| Jump between clips | **↑** / **↓** |
 | Zoom the timeline | **Scroll** over it (zooms around the mouse), **+** / **−**, **0** to fit; **Shift+scroll** moves along |
 | Move precisely | **←** / **→** one frame, **Shift+←/→** one second, **J** / **L** five seconds back / forward |
 | Play / pause | **Space** or **K** |
@@ -135,7 +144,7 @@ src/
       compositor.ts    Crops the screen, scales it and draws the webcam overlay
       codecs.ts        Picks the recording format (hardware H.264 first)
   shared/          Types and helpers used by both sides
-    edit.ts          The Editor's model: trim points and cuts
+    edit.ts          The Editor's model: the clips a video is made of
     links.ts         Web addresses of the privacy policy and help pages
 store/           Microsoft Store: publisher details, listing text, screenshots, release plan
 docs/            The website and privacy policy (GitHub Pages)
@@ -187,11 +196,11 @@ mouse cursor in every recording; hiding it would need a native module.
 | `npm test` | Unit + integration tests (Vitest) | ~5 s |
 | `npm run test:watch` | Same, re-running as you save files | — |
 | `npm run test:coverage` | Same, plus a coverage report in `coverage\index.html` | ~6 s |
-| `npm run test:e2e` | Builds the app, then drives it with Playwright | ~1 min |
+| `npm run test:e2e` | Builds the app, then drives it with Playwright | ~5 min |
 | `npm run perf` | Builds the app, then measures its CPU and memory idle and while recording | ~2 min |
 
 **Unit tests** (`tests/unit`) check the small helper functions: time and size formatting, settings
-merging, export commands, the Editor's cuts and trims, timeline zoom and frame stepping, shortcut
+merging, export commands, the Editor's clips, finding a window again, timeline zoom and frame stepping, shortcut
 recording, frame fitting, the recording format choice, and the compositor (steady frame rate on a
 still screen, frames passed through without copying).
 
@@ -200,8 +209,9 @@ recording, crash recovery, rename/delete, path safety, saved edits, every export
 settings loading (including a corrupted `settings.json` and upgrading old settings).
 
 **End-to-end tests** (`tests/e2e`) launch the real app against a throwaway profile, so your own
-settings and recordings are never touched. They cover: record → pause → stop → Editor → trim,
-drag-select and cut → export → edits still there after leaving, Reset and undo; rename in the Library; quitting mid-recording; a second launch; crash recovery;
+settings and recordings are never touched. They cover: record → pause → stop → Editor → split,
+delete, trim and reorder → play → export → edits still there after leaving, Reset and undo; one click and rename in the Library;
+the first start (microphone and camera access, tutorials, webcam frame color); every bug found in version 1.0; quitting mid-recording; a second launch; crash recovery;
 a drive filling up, writes failing mid-recording and a missing save folder; no internet requests;
 custom area with fake webcam and microphone; the area picker; and the toolbar window size.
 While they run, windows will appear and record your screen — leave the PC alone for a minute.

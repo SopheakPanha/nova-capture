@@ -1,4 +1,10 @@
 import type { CaptureSource, Settings } from '@shared/types'
+import { matchWindow } from '../lib/pure'
+
+/** True when Windows (not a missing or busy device) is what stops us. */
+export function isBlocked(err: unknown): boolean {
+  return err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
+}
 
 /** Turns getUserMedia/getDisplayMedia errors into messages a person can act on. */
 export function describeMediaError(err: unknown, device: 'microphone' | 'webcam' | 'screen'): string {
@@ -52,7 +58,7 @@ export async function resolveSource(s: Settings): Promise<{ source: CaptureSourc
   const mode = s.capture.mode
   if (mode === 'window') {
     const windows = await window.nova.capture.sources('window', false)
-    const w = windows.find((x) => x.name === s.capture.windowName)
+    const w = matchWindow(windows, s.capture.windowName, s.capture.windowId)
     if (!w) {
       return {
         error: s.capture.windowName

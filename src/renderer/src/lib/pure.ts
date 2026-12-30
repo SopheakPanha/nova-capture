@@ -116,3 +116,44 @@ export function fitRect(srcW: number, srcH: number, W: number, H: number): { x: 
   const h = srcH * scale
   return { x: (W - w) / 2, y: (H - h) / 2, w, h }
 }
+
+/** The part of the screen an area covers, as fractions (0..1). Stays inside the screen even if its resolution changed since. */
+export function cropFor(area: { x: number; y: number; width: number; height: number }, displayW: number, displayH: number): { x: number; y: number; w: number; h: number } {
+  const clamp = (v: number): number => Math.max(0, Math.min(1, v))
+  const x = clamp(area.x / displayW)
+  const y = clamp(area.y / displayH)
+  const w = Math.min(clamp(area.width / displayW), 1 - x)
+  const h = Math.min(clamp(area.height / displayH), 1 - y)
+  // Nothing of it is left on this screen: record the whole screen rather than a sliver.
+  if (w < 0.01 || h < 0.01) return { x: 0, y: 0, w: 1, h: 1 }
+  return { x, y, w, h }
+}
+
+/** The largest `w`×`h`-shaped size that fits in `maxW`×`maxH`, never larger than `w`×`h` itself. */
+export function fitSize(w: number, h: number, maxW: number, maxH: number): { w: number; h: number } {
+  const k = Math.min(1, maxW / w, maxH / h)
+  return { w: w * k, h: h * k }
+}
+
+/** The app's name in a window title: "Inbox - Mail - Google Chrome" → "Google Chrome". */
+function appOf(title: string): string {
+  const parts = title.split(/ [-–—|] /)
+  return parts.length > 1 ? parts[parts.length - 1].trim() : ''
+}
+
+/**
+ * Finds the window chosen earlier. Its id is certain while it stays open, even when its title
+ * changes (a browser tab, an unsaved document). After it was reopened: the same title, or the
+ * only open window of the same app.
+ */
+export function matchWindow<T extends { id: string; name: string }>(windows: T[], name: string, id: string): T | null {
+  if (!name) return null
+  const app = appOf(name)
+  const byId = id ? windows.find((w) => w.id === id) : undefined
+  // Windows can give a closed window's id to another one, so the title must still look related.
+  if (byId && (byId.name === name || !app || appOf(byId.name) === app)) return byId
+  const exact = windows.find((w) => w.name === name)
+  if (exact) return exact
+  const sameApp = app ? windows.filter((w) => appOf(w.name) === app) : []
+  return sameApp.length === 1 ? sameApp[0] : null
+}

@@ -7,6 +7,10 @@ describe('outputSize', () => {
     expect(outputSize(2560, 1440, 1080)).toEqual({ width: 1920, height: 1080 })
     expect(outputSize(1366, 768, 720)).toEqual({ width: 1280, height: 720 })
   })
+  test('vertical recordings keep their full width', () => {
+    expect(outputSize(1080, 1920, 1080)).toEqual({ width: 1080, height: 1920 })
+    expect(outputSize(1440, 2560, 1080)).toEqual({ width: 1080, height: 1920 })
+  })
   test('never upscales beyond the source', () => {
     expect(outputSize(1280, 720, 2160)).toEqual({ width: 1280, height: 720 })
   })

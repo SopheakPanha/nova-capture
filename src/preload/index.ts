@@ -11,7 +11,8 @@ const api: NovaApi = {
   platform: process.platform,
   app: {
     info: () => ipcRenderer.invoke(IPC.appInfo),
-    licenses: () => ipcRenderer.invoke(IPC.appLicenses)
+    licenses: () => ipcRenderer.invoke(IPC.appLicenses),
+    mediaAccess: () => ipcRenderer.invoke(IPC.appMediaAccess)
   },
   settings: {
     get: () => ipcRenderer.invoke(IPC.settingsGet),

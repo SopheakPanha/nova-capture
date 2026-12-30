@@ -32,8 +32,9 @@ export interface Settings {
     mode: CaptureMode
     /** Preferred display id for screen/area capture. */
     displayId: string
-    /** Last chosen window source name, used to re-select the same window. */
+    /** Last chosen window: its title, and its id, which stays the same while it's open even if the title changes. */
     windowName: string
+    windowId: string
     area: AreaRect | null
     resolution: Resolution
     fps: 30 | 60
@@ -57,6 +58,8 @@ export interface Settings {
     x: number
     y: number
     size: number
+    /** Color of the frame around the webcam, e.g. "#38CFFF". Empty means no frame. */
+    frameColor: string
   }
   general: {
     launchAtStartup: boolean
@@ -84,6 +87,11 @@ export interface Settings {
   shortcuts: Record<ShortcutAction, string>
   advanced: {
     logging: boolean
+  }
+  /** Which quick tutorials have been shown. They can be replayed from the app. */
+  tutorial: {
+    start: boolean
+    editor: boolean
   }
 }
 
@@ -126,17 +134,22 @@ export interface Recording {
   edited: boolean
 }
 
-/** A part of the recording the user cut out, in seconds. */
-export interface Cut {
+/** A part of the recording, in seconds. */
+export interface Clip {
   start: number
   end: number
 }
 
-/** Editor changes for one recording. They never touch the recording itself. */
+/** Editor changes for one recording: the clips the video is made of, in order. They never touch the recording itself. */
 export interface EditState {
-  inT: number
-  outT: number
-  cuts: Cut[]
+  clips: Clip[]
+}
+
+/** What Windows says about access to a device. 'unknown' means it can't be told without trying. */
+export type AccessStatus = 'granted' | 'denied' | 'not-determined' | 'unknown'
+export interface MediaAccess {
+  microphone: AccessStatus
+  camera: AccessStatus
 }
 
 export interface StorageInfo {
@@ -264,6 +277,8 @@ export interface NovaApi {
     info(): Promise<AppInfo>
     /** Licenses of ffmpeg and the other open-source parts, as plain text. */
     licenses(): Promise<string>
+    /** Whether Windows lets Orbicap use the microphone and camera. */
+    mediaAccess(): Promise<MediaAccess>
   }
   settings: {
     get(): Promise<Settings>
@@ -340,6 +355,7 @@ export interface NovaApi {
 export const IPC = {
   appInfo: 'app:info',
   appLicenses: 'app:licenses',
+  appMediaAccess: 'app:media-access',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
   settingsReset: 'settings:reset',
@@ -422,3 +438,6 @@ export function acceleratorKeys(acc: string): string[] {
     .filter(Boolean)
     .map((k) => (k === 'CommandOrControl' || k === 'CmdOrCtrl' || k === 'Control' ? 'Ctrl' : k))
 }
+
+/** "CommandOrControl+Shift+R" → "Ctrl+Shift+R" */
+export const shortcutText = (acc: string): string => acceleratorKeys(acc).join('+')

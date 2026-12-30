@@ -1,4 +1,4 @@
-# Release plan: Orbicap 1.0.0
+# Release plan: Orbicap
 
 Target: **Tuesday, February 2, 2027**. The date depends on step 4: if testing finds a bug that
 loses recordings, move it.
@@ -29,9 +29,12 @@ loses recordings, move it.
 
 - [x] GitHub › Actions › Store package › Run workflow, then download the `.appx`
 - [x] Partner Center › new submission: fill it in from `store/LISTING.md`
-- [ ] **Visibility › Private audience.** Add your own Microsoft account and 3 to 5 testers. Don't choose
+- [x] **Visibility › Private audience.** Add your own Microsoft account and 3 to 5 testers. Don't choose
       Public yet: after going public once, a private audience isn't possible any more
 - [x] Submit (sent December 27, 2026). Review can take up to three business days
+- [x] Approved December 27, 2026
+- [ ] Version 1.1.1 (export of long videos fixed, camera and microphone access, new editor, tutorial, bug fixes): push, run the Store
+      package workflow, new submission with "What's new" from `store/LISTING.md` and the new `2-editor.png`
 
 ## 4. Test on real PCs (January 13 to 22)
 
@@ -39,10 +42,12 @@ Install from the Store, not with `npm run dev`. These need real Windows hardware
 
 - [ ] Installs and opens with Smart App Control on
 - [ ] Microphone, webcam and system audio all record, and stay in sync after 10 minutes
+- [ ] First start: pressing Allow for the microphone and camera works; with them switched off in Windows
+      Settings, Orbicap says so and notices when they are switched on again
 - [ ] The floating toolbar does **not** appear in the recording
 - [ ] Custom area: records the right part of the screen, with no frame or black picture
 - [ ] A real game: note its frame rate with and without Orbicap recording
-- [ ] A one-hour recording saves and opens in the Editor
+- [ ] A one-hour recording saves and opens in the Editor, and exports with a few cuts in it
 - [ ] Unplug a USB drive while recording to it. Orbicap stays open, and the recording is
       recovered after you plug it back in and restart
 - [ ] Windows Settings › Apps › Startup lists Orbicap, off, and turning it on works
@@ -52,7 +57,7 @@ Install from the Store, not with `npm run dev`. These need real Windows hardware
 
 ## 5. Public release (January 25 to February 2)
 
-- [ ] Fix what testing found, raise the version (1.0.1), build and submit again
+- [ ] Fix what testing found, raise the version (1.1.2), build and submit again
 - [ ] January 25: new submission with Visibility › Public audience, release date February 2
 - [ ] February 2: install it from the public Store page yourself
 

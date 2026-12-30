@@ -60,10 +60,20 @@ export type Route =
   | { name: 'editor'; id?: string }
   | { name: 'settings'; section?: string }
 
+export type TourName = 'start' | 'editor'
+
 interface NavCtx {
   route: Route
   go: (r: Route) => void
   lastEditorId: string | undefined
+  /** A recording got a new id (renaming changes its file name). */
+  renamed: (from: string, to: string) => void
+  /** The tutorial being shown, if any. */
+  tour: TourName | null
+  setTour: (t: TourName | null) => void
+  /** The "allow your microphone and camera" window, and what to do after it. */
+  access: { onContinue?: () => void } | null
+  setAccess: (a: { onContinue?: () => void } | null) => void
 }
 
 const NavContext = createContext<NavCtx | null>(null)
@@ -75,7 +85,10 @@ export function NavProvider({ children }: { children: ReactNode }): ReactElement
     if (r.name === 'editor' && r.id) setLastEditorId(r.id)
     setRoute(r)
   }, [])
-  const value = useMemo(() => ({ route, go, lastEditorId }), [route, go, lastEditorId])
+  const [tour, setTour] = useState<TourName | null>(null)
+  const [access, setAccess] = useState<NavCtx['access']>(null)
+  const renamed = useCallback((from: string, to: string) => setLastEditorId((id) => (id === from ? to : id)), [])
+  const value = useMemo(() => ({ route, go, lastEditorId, renamed, tour, setTour, access, setAccess }), [route, go, lastEditorId, renamed, tour, access])
   return <NavContext.Provider value={value}>{children}</NavContext.Provider>
 }
 
@@ -83,6 +96,33 @@ export function useNav(): NavCtx {
   const ctx = useContext(NavContext)
   if (!ctx) throw new Error('useNav must be used inside NavProvider')
   return ctx
+}
+
+/**
+ * Runs `start` unless Windows is blocking a device this recording is meant to use. In that
+ * case it asks first, instead of making a video with no voice.
+ */
+export function useGuardedStart(): (start: () => void) => void {
+  const { settings } = useSettings()
+  const { setAccess } = useNav()
+  return useCallback(
+    (start) => {
+      void window.nova.app
+        .mediaAccess()
+        .catch(() => null)
+        .then((a) => {
+          const blocked = (settings.audio.micEnabled && a?.microphone === 'denied') || (settings.webcam.enabled && a?.camera === 'denied')
+          if (!blocked) return start()
+          setAccess({
+            onContinue: () => {
+              setAccess(null)
+              start()
+            }
+          })
+        })
+    },
+    [settings.audio.micEnabled, settings.webcam.enabled, setAccess]
+  )
 }
 
 // ---------------------------------------------------------------------------

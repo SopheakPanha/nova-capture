@@ -5,6 +5,7 @@ import { Icon, type IconName } from '../components/Icon'
 import { Dialog, Segmented, Select, Switch } from '../components/controls'
 import { pickMimeType } from '../recorder/codecs'
 import { deviceLabel, useDevices, useNav, useSettings, useStorage } from '../state'
+import { FrameColor } from '../components/FrameColor'
 import { toAccelerator } from '../lib/pure'
 
 type CatKey = 'general' | 'recording' | 'audio' | 'webcam' | 'keys' | 'storage' | 'appearance' | 'advanced' | 'about'
@@ -13,8 +14,8 @@ const CATS: Array<{ k: CatKey; label: string; icon: IconName; desc: string }> = 
   { k: 'general', label: 'General', icon: 'app', desc: 'Startup, the system tray and the floating toolbar.' },
   { k: 'recording', label: 'Recording', icon: 'record', desc: 'Defaults for every new recording. The Studio remembers your last choices.' },
   { k: 'audio', label: 'Microphone and Audio', icon: 'mic', desc: 'Input devices, levels and processing.' },
-  { k: 'webcam', label: 'Webcam', icon: 'camera', desc: 'Camera source and how the overlay looks.' },
-  { k: 'keys', label: 'Keyboard Shortcuts', icon: 'keyboard', desc: 'Global shortcuts work even when Orbicap is minimized to the tray.' },
+  { k: 'webcam', label: 'Webcam', icon: 'camera', desc: 'Which camera to use and how it looks in your videos.' },
+  { k: 'keys', label: 'Keyboard Shortcuts', icon: 'keyboard', desc: 'Start / stop works in any app. The others work while you record, so they don’t get in the way of other apps.' },
   { k: 'storage', label: 'Output and Storage', icon: 'drive', desc: 'Where recordings go and how they are encoded.' },
   { k: 'appearance', label: 'Appearance', icon: 'palette', desc: 'Accent color, transparency, motion and scale.' },
   { k: 'advanced', label: 'Advanced', icon: 'chip', desc: 'Diagnostics and reset.' },
@@ -94,7 +95,7 @@ function ShortcutRow({ action, value, ok, onChange, all }: { action: ShortcutAct
 
 export function SettingsScreen(): ReactElement {
   const { settings: s, update, replace } = useSettings()
-  const { route } = useNav()
+  const { route, setTour, setAccess } = useNav()
   const devices = useDevices()
   const storage = useStorage()
   const initial = route.name === 'settings' && route.section && CATS.some((c) => c.k === route.section) ? (route.section as CatKey) : 'recording'
@@ -139,7 +140,7 @@ export function SettingsScreen(): ReactElement {
           )
         }
       : { id: 'startup', cat: 'general', label: 'Launch at Windows startup', desc: 'Starts minimized in the system tray when you sign in.', control: sw('Launch at Windows startup', s.general.launchAtStartup, (v) => ({ general: { launchAtStartup: v } })) },
-    { id: 'tray', cat: 'general', label: 'Minimize to system tray on close', desc: 'Closing the window keeps Orbicap running in the tray, ready for Ctrl+Shift+R.', control: sw('Minimize to system tray', s.general.minimizeToTray, (v) => ({ general: { minimizeToTray: v } })) },
+    { id: 'tray', cat: 'general', label: 'Minimize to system tray on close', desc: 'Closing the window keeps Orbicap running in the tray, ready to record.', control: sw('Minimize to system tray', s.general.minimizeToTray, (v) => ({ general: { minimizeToTray: v } })) },
     {
       id: 'toolbar',
       cat: 'general',
@@ -254,6 +255,7 @@ export function SettingsScreen(): ReactElement {
     },
     { id: 'camRes', cat: 'webcam', label: 'Camera quality', desc: '1080p looks sharper in large overlays but uses more CPU.', control: <Segmented label="Camera quality" value={s.webcam.resolution} onChange={(v) => update({ webcam: { resolution: v } })} options={[{ value: '720p', label: '720p' }, { value: '1080p', label: '1080p' }]} /> },
     { id: 'shape', cat: 'webcam', label: 'Overlay shape', desc: 'Move and resize the overlay directly in the Studio preview.', control: <Segmented label="Overlay shape" value={s.webcam.shape} onChange={(v) => update({ webcam: { shape: v } })} options={[{ value: 'circle', label: 'Circle' }, { value: 'rounded', label: 'Rounded' }, { value: 'square', label: 'Square' }]} /> },
+    { id: 'frame', cat: 'webcam', label: 'Frame color', desc: 'The border around your webcam.', control: <FrameColor value={s.webcam.frameColor} onChange={(v) => update({ webcam: { frameColor: v } })} /> },
     { id: 'mirror', cat: 'webcam', label: 'Mirror camera', desc: 'Flips the overlay horizontally, like a mirror.', control: sw('Mirror camera', s.webcam.mirror, (v) => ({ webcam: { mirror: v } })) },
 
     // Shortcuts
@@ -262,6 +264,19 @@ export function SettingsScreen(): ReactElement {
       cat: 'keys',
       label: SHORTCUT_LABELS[a],
       control: <ShortcutRow action={a} value={s.shortcuts[a]} ok={status ? status[a] : true} all={s.shortcuts} onChange={(acc) => update({ shortcuts: { [a]: acc } })} />
+    })),
+
+    // Microphone and camera access
+    ...(['audio', 'webcam'] as const).map<Row>((cat) => ({
+      id: `access-${cat}`,
+      cat,
+      label: 'Windows permission',
+      desc: cat === 'audio' ? 'Check that Windows lets Orbicap use your microphone.' : 'Check that Windows lets Orbicap use your camera.',
+      control: (
+        <button className="btn btn-sm t" onClick={() => setAccess({})}>
+          Check access
+        </button>
+      )
     })),
 
     // Storage
@@ -394,7 +409,7 @@ export function SettingsScreen(): ReactElement {
       id: 'reset',
       cat: 'advanced',
       label: 'Reset all settings',
-      desc: 'Restores every setting to its default. Your recordings are not affected.',
+      desc: 'Restores every setting to its default. Your recordings and save folder stay as they are.',
       control: confirmReset ? (
         <span style={{ display: 'flex', gap: 8 }}>
           <button className="btn btn-sm t" onClick={() => setConfirmReset(false)}>
@@ -427,6 +442,17 @@ export function SettingsScreen(): ReactElement {
       control: (
         <button className="btn btn-sm t" onClick={() => window.nova.win.openExternal(PRIVACY_URL)}>
           Privacy policy
+        </button>
+      )
+    },
+    {
+      id: 'tutorial',
+      cat: 'about',
+      label: 'Quick tutorial',
+      desc: 'How to record, change your webcam’s look and find your videos. The editor has its own: press “?” there.',
+      control: (
+        <button className="btn btn-sm t" onClick={() => setTour('start')}>
+          Show tutorial
         </button>
       )
     },

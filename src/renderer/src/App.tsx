@@ -1,7 +1,9 @@
-import { useEffect, useState, type ReactElement } from 'react'
-import { formatBytes, formatClock, formatDuration } from '@shared/types'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { formatBytes, formatClock, formatDuration, shortcutText } from '@shared/types'
 import { Icon, Logo, type IconName } from './components/Icon'
 import { Dialog, Toast } from './components/controls'
+import { AccessDialog } from './components/Access'
+import { Tour } from './components/Tour'
 import { recorder } from './recorder/client'
 import { useNav, useRecorder, useSettings, useStorage, type Route } from './state'
 import { Home } from './screens/Home'
@@ -20,6 +22,7 @@ const NAV: Array<{ name: Route['name']; label: string; icon: IconName }> = [
 
 function Sidebar(): ReactElement {
   const { route, go, lastEditorId } = useNav()
+  const { settings } = useSettings()
   const rec = useRecorder()
   const storage = useStorage()
   const active = rec.phase === 'recording' || rec.phase === 'paused'
@@ -32,6 +35,7 @@ function Sidebar(): ReactElement {
         <button
           key={n.name}
           className="nav t"
+          data-tour={n.name}
           aria-current={route.name === n.name ? 'page' : undefined}
           onClick={() => go(n.name === 'editor' ? { name: 'editor', id: lastEditorId } : ({ name: n.name } as Route))}
         >
@@ -75,7 +79,7 @@ function Sidebar(): ReactElement {
         </div>
       )}
       <div style={{ padding: '10px 4px 2px', fontSize: 12, color: 'var(--muted-2)' }}>
-        Press <kbd className="kbd-inline">Ctrl+Shift+R</kbd> anywhere to record
+        Press <kbd className="kbd-inline">{shortcutText(settings.shortcuts.toggleRecord)}</kbd> anywhere to record
       </div>
     </nav>
   )
@@ -116,12 +120,23 @@ function Screen(): ReactElement {
 }
 
 export function App(): ReactElement {
-  const { settings } = useSettings()
-  const { go } = useNav()
+  const { settings, update } = useSettings()
+  const { go, tour, setTour, access, setAccess } = useNav()
   const rec = useRecorder()
   const [shot, setShot] = useState<number>(0)
 
   useEffect(() => window.nova.win.onNavigate((r) => go({ name: r } as Route)), [go])
+  // The first time Orbicap opens, ask for the microphone and camera and show the basics.
+  const showStart = !settings.tutorial.start
+  useEffect(() => {
+    if (showStart) setTour('start')
+  }, [showStart, setTour])
+  const closeTour = useCallback(() => {
+    if (tour) update({ tutorial: { [tour]: true } })
+    setTour(null)
+  }, [tour, update, setTour])
+  const closeAccess = useCallback(() => setAccess(null), [setAccess])
+
   // Pause decorative animations while another app (say, a game) is in front.
   useEffect(() => {
     const root = document.documentElement
@@ -166,6 +181,9 @@ export function App(): ReactElement {
           <Screen />
         </main>
       </div>
+
+      {access && <AccessDialog onClose={closeAccess} onContinue={access.onContinue} />}
+      {tour && !saved && rec.phase !== 'error' && <Tour key={tour} name={tour} onClose={closeTour} />}
 
       {saved && (
         <Dialog labelledBy="saved-h" onClose={() => recorder.dismiss()}>

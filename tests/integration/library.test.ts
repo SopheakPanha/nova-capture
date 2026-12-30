@@ -173,7 +173,12 @@ describe('file safety', () => {
     ['trailing dots...', 'trailing dots'],
     ['', 'Recording'],
     ['///', 'Recording'],
-    ['x'.repeat(200), 'x'.repeat(120)]
+    ['x'.repeat(200), 'x'.repeat(120)],
+    // A leading dot used to hide the recording from the Library.
+    ['.my clip', 'my clip'],
+    ['... ', 'Recording'],
+    ['con', 'Recording con'],
+    ['Console demo', 'Console demo']
   ])('sanitizeTitle(%j) → %j', (input, want) => expect(lib.sanitizeTitle(input)).toBe(want))
 })
 
@@ -242,16 +247,22 @@ describe('saved edits', () => {
     expect(rec.edited).toBe(false)
     expect(await lib.getEdit(rec.id)).toBeNull()
 
-    await lib.saveEdit(rec.id, { inT: 0.5, outT: 2.5, cuts: [{ start: 1, end: 1.5 }] })
-    expect(await lib.getEdit(rec.id)).toEqual({ inT: 0.5, outT: 2.5, cuts: [{ start: 1, end: 1.5 }] })
+    await lib.saveEdit(rec.id, { clips: [{ start: 1.5, end: 2.5 }, { start: 0.5, end: 1 }] })
+    expect(await lib.getEdit(rec.id)).toEqual({ clips: [{ start: 1.5, end: 2.5 }, { start: 0.5, end: 1 }] })
     expect((await lib.getRecording(rec.id))!.edited).toBe(true)
     // The video file itself is never changed.
     expect(fs.statSync(path.join(folder(), rec.id)).size).toBe(rec.sizeBytes)
   })
 
+  test('made with version 1.0 still open', async () => {
+    const rec = await record(sampleVideo('vp9'))
+    fs.writeFileSync(path.join(nova(), `${rec.id}.edit.json`), JSON.stringify({ inT: 0.5, outT: 2.5, cuts: [{ start: 1, end: 1.5 }] }))
+    expect(await lib.getEdit(rec.id)).toEqual({ clips: [{ start: 0.5, end: 1 }, { start: 1.5, end: 2.5 }] })
+  })
+
   test('saving null goes back to the original', async () => {
     const rec = await record(sampleVideo('vp9'))
-    await lib.saveEdit(rec.id, { inT: 0, outT: 2, cuts: [] })
+    await lib.saveEdit(rec.id, { clips: [{ start: 0, end: 2 }] })
     await lib.saveEdit(rec.id, null)
     expect(await lib.getEdit(rec.id)).toBeNull()
     expect((await lib.getRecording(rec.id))!.edited).toBe(false)
@@ -259,11 +270,11 @@ describe('saved edits', () => {
 
   test('are cleaned up before saving (bad values from a broken file never reach the Editor)', async () => {
     const rec = await record(sampleVideo('vp9'))
-    await lib.saveEdit(rec.id, { inT: -4, outT: 999, cuts: [{ start: 2, end: 1 }] })
+    await lib.saveEdit(rec.id, { clips: [{ start: -4, end: 1 }, { start: 2, end: 999 }] })
     const ed = await lib.getEdit(rec.id)
-    expect(ed!.inT).toBe(0)
-    expect(ed!.outT).toBeLessThanOrEqual(rec.durationSec)
-    expect(ed!.cuts).toEqual([{ start: 1, end: 2 }])
+    expect(ed!.clips).toHaveLength(2)
+    expect(ed!.clips[0]).toEqual({ start: 0, end: 1 })
+    expect(ed!.clips[1].end).toBeLessThanOrEqual(rec.durationSec)
 
     fs.writeFileSync(path.join(nova(), `${rec.id}.edit.json`), '{ not json')
     expect(await lib.getEdit(rec.id)).toBeNull()
@@ -271,10 +282,10 @@ describe('saved edits', () => {
 
   test('follow the recording when it is renamed, and go when it is deleted', async () => {
     const rec = await record(sampleVideo('vp9'))
-    await lib.saveEdit(rec.id, { inT: 0, outT: 2, cuts: [] })
+    await lib.saveEdit(rec.id, { clips: [{ start: 0, end: 2 }] })
     const renamed = await lib.renameRecording(rec.id, 'Boss fight')
     expect(renamed.edited).toBe(true)
-    expect(await lib.getEdit('Boss fight.webm')).toEqual({ inT: 0, outT: 2, cuts: [] })
+    expect(await lib.getEdit('Boss fight.webm')).toEqual({ clips: [{ start: 0, end: 2 }] })
     expect(fs.existsSync(path.join(nova(), `${rec.id}.edit.json`))).toBe(false)
 
     await lib.trashRecording(renamed.id)
@@ -282,7 +293,7 @@ describe('saved edits', () => {
   })
 
   test('cannot be written for a file outside the recordings folder', async () => {
-    await expect(lib.saveEdit('../escape.webm', { inT: 0, outT: 1, cuts: [] })).rejects.toThrow()
+    await expect(lib.saveEdit('../escape.webm', { clips: [{ start: 0, end: 1 }] })).rejects.toThrow()
     expect(await lib.getEdit('../escape.webm')).toBeNull()
   })
 })

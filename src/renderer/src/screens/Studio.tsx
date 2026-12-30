@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { formatClock, type CaptureSource, type DisplayInfo, type Resolution } from '@shared/types'
+import { formatClock, shortcutText, type CaptureSource, type DisplayInfo, type Resolution } from '@shared/types'
 import { Icon } from '../components/Icon'
 import { LevelBars, Segmented, Select, Switch } from '../components/controls'
 import { recorder } from '../recorder/client'
-import { camConstraints, createLevelMeter, describeMediaError, micConstraints, privacyUrl, resolveSource, stopStream } from '../recorder/media'
+import { CAM_FRAME } from '../recorder/compositor'
+import { camConstraints, createLevelMeter, describeMediaError, isBlocked, micConstraints, resolveSource, stopStream } from '../recorder/media'
 import { chooseArea } from '../recorder/quickStart'
-import { deviceLabel, useDevices, useRecorder, useSettings } from '../state'
+import { FrameColor } from '../components/FrameColor'
+import { matchWindow } from '../lib/pure'
+import { deviceLabel, useDevices, useGuardedStart, useNav, useRecorder, useSettings } from '../state'
 
 /** Keeps a preview MediaStream alive while `key` is stable, and stops it when released. */
 function usePreview(
@@ -58,6 +61,29 @@ function Video({ stream, mirror, style }: { stream: MediaStream | null; mirror?:
   return <video ref={ref} autoPlay muted playsInline style={{ display: 'block', transform: mirror ? 'scaleX(-1)' : undefined, ...style }} />
 }
 
+/** Why a device isn't working, with the way to fix it when Windows is blocking it. */
+function DeviceProblem({ device, error }: { device: 'microphone' | 'webcam'; error: unknown }): ReactElement {
+  const { setAccess } = useNav()
+  const blocked = isBlocked(error)
+  return (
+    <div className="notice" role="status" style={{ fontSize: 12, alignItems: 'center' }}>
+      <span style={{ flex: 1 }}>{blocked ? `Windows is blocking your ${device === 'webcam' ? 'camera' : 'microphone'}, so it won’t be recorded.` : describeMediaError(error, device)}</span>
+      {blocked && (
+        <button className="btn btn-sm btn-primary t" onClick={() => setAccess({})}>
+          Allow access
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Shown while the preview really has the microphone or camera open. */
+const InUse = (): ReactElement => (
+  <span className="status ok" title="Being used for the preview. Nothing is recorded until you start.">
+    In use
+  </span>
+)
+
 function useMicLevel(stream: MediaStream | null): number {
   const [level, setLevel] = useState(0)
   useEffect(() => {
@@ -96,13 +122,16 @@ export function Studio(): ReactElement {
   const idle = rec.phase === 'idle' || rec.phase === 'error'
   const active = rec.phase === 'recording' || rec.phase === 'paused'
   const mode = s.capture.mode
+  const { access } = useNav()
+  const guardedStart = useGuardedStart()
 
   // Hand the camera, microphone and screen over to the recorder when recording starts.
   useEffect(() => recorder.onBeforeStart(() => setReleased(true)), [])
   useEffect(() => {
     if (idle) setReleased(false)
   }, [idle])
-  const off = released || !idle
+  // The access window tries the devices itself, so let go of them meanwhile (and retry after).
+  const off = released || !idle || !!access
 
   useEffect(() => {
     void window.nova.capture.displays().then(setDisplays)
@@ -120,7 +149,7 @@ export function Studio(): ReactElement {
 
   // ----- Live previews
   const sourceKey =
-    mode === 'window' ? (s.capture.windowName ? `w:${s.capture.windowName}` : null) : mode === 'area' ? `a:${s.capture.area?.displayId ?? ''}` : `s:${s.capture.displayId}`
+    mode === 'window' ? (s.capture.windowName ? `w:${s.capture.windowId}:${s.capture.windowName}` : null) : mode === 'area' ? `a:${s.capture.area?.displayId ?? ''}` : `s:${s.capture.displayId}`
   const screen = usePreview(
     sourceKey,
     async () => {
@@ -209,7 +238,7 @@ export function Studio(): ReactElement {
     if (active) return recorder.stop()
     if (needsWindow) return
     if (mode === 'area' && !s.capture.area && !(await chooseArea(s, update))) return
-    recorder.start()
+    guardedStart(() => recorder.start())
   }
 
   const chip = (() => {
@@ -231,18 +260,26 @@ export function Studio(): ReactElement {
 
   const outLabel = (() => {
     const maxH = { '720p': 720, '1080p': 1080, '1440p': 1440, '4K': 2160 }[s.capture.resolution]
-    const nativeH = area && display ? Math.round(area.height * display.scaleFactor) : (ts?.height ?? (display ? display.bounds.height * display.scaleFactor : maxH))
+    // Like the recorder, go by the shorter side (vertical areas and screens).
+    const nativeH =
+      area && display
+        ? Math.round(Math.min(area.width, area.height) * display.scaleFactor)
+        : ts?.width && ts.height
+          ? Math.min(ts.width, ts.height)
+          : display
+            ? Math.min(display.bounds.width, display.bounds.height) * display.scaleFactor
+            : maxH
     return nativeH < maxH ? `${Math.round(nativeH)}p (native)` : s.capture.resolution
   })()
 
-  const micErr = mic.error ? describeMediaError(mic.error, 'microphone') : null
-  const camErr = cam.error ? describeMediaError(cam.error, 'webcam') : null
+  const openWindow = matchWindow(windows, s.capture.windowName, s.capture.windowId)
   const screenErr = screen.error ? (screen.error instanceof Error && !(screen.error instanceof DOMException) ? screen.error.message : describeMediaError(screen.error, 'screen')) : null
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 24, padding: 24, maxWidth: 1600, margin: '0 auto' }}>
       <section aria-label="Live preview" style={{ flex: '999 1 560px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+          <div data-tour="source">
           <Segmented
             role="tablist"
             size="lg"
@@ -256,6 +293,7 @@ export function Studio(): ReactElement {
               { value: 'area', label: 'Custom Area', icon: 'area' }
             ]}
           />
+          </div>
           <div style={{ flex: '1 1 260px', maxWidth: 420, display: 'flex', gap: 8 }}>
             {mode === 'screen' && (
               <Select label="Display" value={display?.id ?? ''} disabled={!idle} onChange={(v) => update({ capture: { displayId: v } })} style={{ flex: 1 }}>
@@ -268,11 +306,25 @@ export function Studio(): ReactElement {
             )}
             {mode === 'window' && (
               <>
-                <Select label="Window" value={s.capture.windowName} disabled={!idle} onChange={(v) => update({ capture: { windowName: v } })} style={{ flex: 1 }}>
+                <Select
+                  label="Window"
+                  value={openWindow?.id ?? (s.capture.windowName ? 'closed' : '')}
+                  disabled={!idle}
+                  onChange={(v) => {
+                    const w = windows.find((x) => x.id === v)
+                    if (v !== 'closed') update({ capture: { windowName: w?.name ?? '', windowId: w?.id ?? '' } })
+                  }}
+                  style={{ flex: 1 }}
+                >
                   <option value="">{loadingWindows ? 'Finding windows…' : windows.length ? 'Choose a window…' : 'No windows found'}</option>
-                  {s.capture.windowName && !windows.some((w) => w.name === s.capture.windowName) && <option value={s.capture.windowName}>{s.capture.windowName} (not open)</option>}
+                  {s.capture.windowName && !openWindow && (
+                    <option value="closed">
+                      {s.capture.windowName}
+                      {loadingWindows ? '' : ' (not open)'}
+                    </option>
+                  )}
                   {windows.map((w) => (
-                    <option key={w.id} value={w.name}>
+                    <option key={w.id} value={w.id}>
                       {w.name}
                     </option>
                   ))}
@@ -384,17 +436,21 @@ export function Studio(): ReactElement {
                   borderRadius: s.webcam.shape === 'circle' ? '50%' : s.webcam.shape === 'rounded' ? '8%' : '3%',
                   overflow: 'hidden',
                   cursor: drag.current ? 'grabbing' : 'grab',
-                  border: '3px solid rgba(56,207,255,.85)',
-                  boxShadow: '0 16px 40px -12px rgba(0,0,0,.8), 0 0 0 6px rgba(56,207,255,.12)',
+                  containerType: 'inline-size',
+                  boxShadow: '0 16px 40px -12px rgba(0,0,0,.8)',
                   background: 'linear-gradient(165deg, #33507F 0%, #142440 100%)'
                 }}
               >
                 {cam.stream ? (
                   <Video stream={cam.stream} mirror={s.webcam.mirror} style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }} />
                 ) : (
-                  <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: camErr ? 'var(--amber)' : '#6FB1FF', padding: 8, textAlign: 'center', fontSize: 11 }}>
-                    <Icon name={camErr ? 'cameraOff' : 'camera'} size={22} />
+                  <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: cam.error ? 'var(--amber)' : '#6FB1FF', padding: 8, textAlign: 'center', fontSize: 11 }}>
+                    <Icon name={cam.error ? 'cameraOff' : 'camera'} size={22} />
                   </div>
+                )}
+                {s.webcam.frameColor && (
+                  // The same thickness, relative to the webcam, as in the recording.
+                  <span data-testid="cam-frame" aria-hidden="true" style={{ position: 'absolute', inset: 0, borderRadius: 'inherit', border: `max(2px, ${CAM_FRAME * 100}cqw) solid ${s.webcam.frameColor}`, pointerEvents: 'none' }} />
                 )}
               </div>
               <button
@@ -450,7 +506,7 @@ export function Studio(): ReactElement {
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div data-tour="record" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             {active && (
               <button
                 className="icon-btn bordered t"
@@ -481,7 +537,7 @@ export function Studio(): ReactElement {
             </button>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 130 }}>
               <span style={{ fontSize: 14, fontWeight: 600 }}>{active ? 'Stop recording' : rec.phase === 'countdown' ? 'Cancel' : 'Start recording'}</span>
-              <span style={{ fontSize: 12, color: 'var(--muted-2)' }}>{idle && needsWindow ? 'Choose a window first' : 'Ctrl+Shift+R'}</span>
+              <span style={{ fontSize: 12, color: 'var(--muted-2)' }}>{idle && needsWindow ? 'Choose a window first' : shortcutText(s.shortcuts.toggleRecord)}</span>
             </div>
           </div>
 
@@ -515,6 +571,7 @@ export function Studio(): ReactElement {
             <label htmlFor="mic-dev" className="field-label">
               <Icon name="mic" size={16} style={{ color: '#6FB1FF' }} />
               Microphone
+              {mic.stream && <InUse />}
             </label>
             <Switch label="Record microphone" checked={s.audio.micEnabled} onChange={(v) => update({ audio: { micEnabled: v } })} />
           </div>
@@ -528,15 +585,8 @@ export function Studio(): ReactElement {
                   </option>
                 ))}
               </Select>
-              {micErr ? (
-                <div className="notice" style={{ fontSize: 12 }}>
-                  <span>
-                    {micErr}{' '}
-                    <button className="link" style={{ fontSize: 12 }} onClick={() => window.nova.win.openExternal(privacyUrl('microphone'))}>
-                      Open privacy settings
-                    </button>
-                  </span>
-                </div>
+              {mic.error ? (
+                <DeviceProblem device="microphone" error={mic.error} />
               ) : (
                 <div className="meter" role="img" aria-label={`Microphone level ${Math.round((active ? rec.micLevel : micLevel) * 100)}%`}>
                   <span style={{ width: `${Math.round((active ? rec.micLevel : micLevel) * 100)}%` }} />
@@ -577,11 +627,12 @@ export function Studio(): ReactElement {
 
         <div className="divider" />
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div data-tour="webcam" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <label htmlFor="cam-dev" className="field-label">
               <Icon name="camera" size={16} style={{ color: '#6FB1FF' }} />
               Webcam
+              {cam.stream && <InUse />}
             </label>
             <Switch label="Webcam overlay" checked={s.webcam.enabled} disabled={!idle} onChange={(v) => update({ webcam: { enabled: v } })} />
           </div>
@@ -596,16 +647,7 @@ export function Studio(): ReactElement {
                   </option>
                 ))}
               </Select>
-              {camErr && (
-                <div className="notice" style={{ fontSize: 12 }}>
-                  <span>
-                    {camErr}{' '}
-                    <button className="link" style={{ fontSize: 12 }} onClick={() => window.nova.win.openExternal(privacyUrl('webcam'))}>
-                      Open privacy settings
-                    </button>
-                  </span>
-                </div>
-              )}
+              {!!cam.error && <DeviceProblem device="webcam" error={cam.error} />}
               <Segmented
                 label="Overlay shape"
                 value={s.webcam.shape}
@@ -616,7 +658,11 @@ export function Studio(): ReactElement {
                   { value: 'square', label: 'Square' }
                 ]}
               />
-              <span style={{ fontSize: 12, color: 'var(--muted)' }}>Drag the overlay in the preview to move it; drag the blue dot to resize.</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <span className="field-label">Frame color</span>
+                <FrameColor value={s.webcam.frameColor} onChange={(v) => update({ webcam: { frameColor: v } })} />
+              </div>
+              <span style={{ fontSize: 12, color: 'var(--muted)' }}>Drag the webcam in the preview to move it. Drag its blue dot to resize it.</span>
             </>
           )}
         </div>

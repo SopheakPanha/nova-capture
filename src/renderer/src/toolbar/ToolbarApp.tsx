@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { formatBytes, formatClock, IDLE_STATE, type RecorderState, type Settings, type ToolbarCommand } from '@shared/types'
+import { formatBytes, formatClock, IDLE_STATE, shortcutText, type RecorderState, type Settings, type ToolbarCommand } from '@shared/types'
 import { Icon, type IconName } from '../components/Icon'
 import { LevelBars } from '../components/controls'
 import './toolbar.css'
@@ -64,6 +64,9 @@ export function ToolbarApp(): ReactElement {
 
   const paused = s.phase === 'paused'
   const compact = !!settings?.appearance.compactToolbar
+  // Something the person turned on isn't being recorded: say so where they can't miss it.
+  const problem = s.warning ? { short: /voice/.test(s.warning) ? 'NO MICROPHONE' : /webcam/i.test(s.warning) ? 'NO WEBCAM' : 'NO PC SOUND', text: s.warning } : null
+  const keys = settings?.shortcuts
 
   if (s.phase === 'countdown' || s.phase === 'preparing') {
     return (
@@ -100,8 +103,8 @@ export function ToolbarApp(): ReactElement {
       <div className="tb-root" ref={rootRef}>
         <div className="tb-pill compact" role="toolbar" aria-label="Recording controls">
           <span className={`dot ${paused ? 'paused' : 'blink'}`} />
-          {s.lowSpace && (
-            <span role="img" aria-label="Drive almost full" title="Drive almost full. Recording stops and saves itself before it runs out." style={{ display: 'flex', color: 'var(--amber)' }}>
+          {(s.lowSpace || problem) && (
+            <span role="img" aria-label={s.lowSpace ? 'Drive almost full' : problem!.text} title={s.lowSpace ? 'Drive almost full. Recording stops and saves itself before it runs out.' : problem!.text} style={{ display: 'flex', color: 'var(--amber)' }}>
               <Icon name="warning" size={15} />
             </span>
           )}
@@ -125,8 +128,8 @@ export function ToolbarApp(): ReactElement {
           <span className={`dot ${paused ? 'paused' : 'blink'}`} />
           <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
             <span className="tb-clock">{formatClock(s.elapsedMs)}</span>
-            <span className="tb-state" style={flash ? { color: 'var(--green-text)' } : s.lowSpace ? { color: 'var(--amber-text)' } : undefined} aria-live="polite">
-              {flash ? 'SCREENSHOT SAVED' : s.lowSpace ? 'DRIVE ALMOST FULL' : paused ? 'PAUSED' : 'RECORDING'}
+            <span className="tb-state" style={flash ? { color: 'var(--green-text)' } : s.lowSpace || (problem && !paused) ? { color: 'var(--amber-text)' } : undefined} aria-live="polite">
+              {flash ? 'SCREENSHOT SAVED' : s.lowSpace ? 'DRIVE ALMOST FULL' : paused ? 'PAUSED' : problem ? problem.short : 'RECORDING'}
             </span>
           </span>
         </span>
@@ -207,7 +210,11 @@ export function ToolbarApp(): ReactElement {
               {s.outputSize} · {s.fps} FPS · {formatBytes(s.bytesWritten)}
             </span>
           </div>
-          <div className="tb-info hint">Show or hide this toolbar with Ctrl+Shift+H · Stop with Ctrl+Shift+R</div>
+          {keys && (
+            <div className="tb-info hint">
+              Show or hide this toolbar with {shortcutText(keys.toggleToolbar)} · Stop with {shortcutText(keys.toggleRecord)}
+            </div>
+          )}
         </div>
       )}
 

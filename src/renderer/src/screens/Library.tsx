@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { formatBytes, formatDuration, type Recording } from '@shared/types'
 import { Icon } from '../components/Icon'
 import { Segmented, Select, Thumb } from '../components/controls'
-import { useNav, useRecordings } from '../state'
+import { useNav, useRecordings, useSettings } from '../state'
 import { relativeDate, resLabel } from '../lib/pure'
 
 type Filter = 'all' | 'today' | 'week' | 'uhd' | 'cam'
@@ -44,7 +44,8 @@ function RenameField({ value, onDone }: { value: string; onDone: (v: string | nu
 
 export function Library(): ReactElement {
   const { recordings, loading, refresh } = useRecordings()
-  const { go } = useNav()
+  const { go, renamed } = useNav()
+  const { settings } = useSettings()
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [sort, setSort] = useState<Sort>('new')
@@ -79,7 +80,18 @@ export function Library(): ReactElement {
   }
   const pendingRef = useRef<Recording | null>(null)
   pendingRef.current = pendingDelete
-  useEffect(() => () => commitDelete(pendingRef.current), [])
+  useEffect(() => {
+    // Closing the window must not cancel a deletion that was only waiting for Undo.
+    const flush = (): void => {
+      commitDelete(pendingRef.current)
+      pendingRef.current = null
+    }
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      flush()
+    }
+  }, [])
 
   const remove = (r: Recording): void => {
     commitDelete(pendingDelete)
@@ -98,7 +110,8 @@ export function Library(): ReactElement {
   const rename = async (r: Recording, title: string | null): Promise<void> => {
     setRenaming(null)
     if (title === null || !title.trim() || title.trim() === r.title) return
-    await window.nova.library.rename(r.id, title.trim()).catch(() => undefined)
+    const next = await window.nova.library.rename(r.id, title.trim()).catch(() => null)
+    if (next) renamed(r.id, next.id)
     refresh()
   }
 
@@ -145,6 +158,12 @@ export function Library(): ReactElement {
       </button>
     </>
   )
+
+  /** One click anywhere on a recording opens it, except on its own buttons or while renaming. */
+  const openOnClick = (e: React.MouseEvent, r: Recording): void => {
+    if (renaming === r.id || (e.target as HTMLElement).closest('button, input')) return
+    go({ name: 'editor', id: r.id })
+  }
 
   const onCardKey = (e: React.KeyboardEvent, r: Recording): void => {
     if (e.target !== e.currentTarget) return
@@ -222,7 +241,7 @@ export function Library(): ReactElement {
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '64px 24px', borderRadius: 20, border: '1px dashed rgba(140,175,255,.2)', textAlign: 'center' }}>
           <Icon name="record" size={40} stroke={1.4} style={{ color: '#6FB1FF' }} />
           <div style={{ fontSize: 16, fontWeight: 600 }}>No recordings yet</div>
-          <div style={{ fontSize: 13, color: 'var(--muted)' }}>Recordings are saved to your Videos\Orbicap folder and show up here.</div>
+          <div style={{ fontSize: 13, color: 'var(--muted)' }}>Recordings are saved to {settings.output.folder} and show up here.</div>
           <button className="btn btn-primary t" onClick={() => go({ name: 'studio' })}>
             Open the Studio
           </button>
@@ -251,7 +270,7 @@ export function Library(): ReactElement {
               tabIndex={0}
               aria-label={`${r.title}, ${formatDuration(r.durationSec)}, ${relativeDate(r.createdAt)}`}
               onKeyDown={(e) => onCardKey(e, r)}
-              onDoubleClick={() => go({ name: 'editor', id: r.id })}
+              onClick={(e) => openOnClick(e, r)}
               style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '10px 10px 14px', borderRadius: 18 }}
             >
               <Thumb src={r.thumbUrl} style={{ borderRadius: 12 }}>
@@ -308,7 +327,7 @@ export function Library(): ReactElement {
             </thead>
             <tbody>
               {items.map((r) => (
-                <tr key={r.id} className="lib-row t" style={{ borderBottom: '1px solid rgba(140,175,255,.06)' }} onDoubleClick={() => go({ name: 'editor', id: r.id })}>
+                <tr key={r.id} className="lib-row t" style={{ borderBottom: '1px solid rgba(140,175,255,.06)' }} onClick={(e) => openOnClick(e, r)}>
                   <td style={{ padding: '10px 16px' }}>
                     <Thumb src={r.thumbUrl} style={{ width: 96, borderRadius: 8 }} />
                   </td>

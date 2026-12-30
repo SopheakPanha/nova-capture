@@ -13,6 +13,7 @@ export function defaultSettings(): Settings {
       mode: 'screen',
       displayId: '',
       windowName: '',
+      windowId: '',
       area: null,
       resolution: '1080p',
       fps: 60,
@@ -35,7 +36,8 @@ export function defaultSettings(): Settings {
       mirror: true,
       x: 78,
       y: 62,
-      size: 17
+      size: 17,
+      frameColor: '#38CFFF'
     },
     general: {
       launchAtStartup: false,
@@ -70,6 +72,10 @@ export function defaultSettings(): Settings {
     },
     advanced: {
       logging: false
+    },
+    tutorial: {
+      start: false,
+      editor: false
     }
   }
 }
@@ -144,9 +150,14 @@ export function updateSettings(patch: DeepPartial<Settings>): Settings {
   return next
 }
 
+/**
+ * Back to the defaults, except the save folder: the Library shows what's in that folder, so
+ * changing it would make every recording seem to disappear.
+ */
 export function resetSettings(): Settings {
   const prev = getSettings()
-  const next = defaultSettings()
+  const defaults = defaultSettings()
+  const next = { ...defaults, output: { ...defaults.output, folder: prev.output.folder }, tutorial: prev.tutorial }
   current = next
   save(next)
   settingsEvents.emit('change', next, prev)

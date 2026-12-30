@@ -86,7 +86,7 @@ function make(screen: Track, opts: { fps?: number; crop?: { x: number; y: number
     crop: opts.crop ?? null,
     maxHeight: 1080,
     fps: opts.fps ?? 30,
-    layout: () => ({ visible: false, x: 0, y: 0, size: 10, shape: 'circle', mirror: false })
+    layout: () => ({ visible: false, x: 0, y: 0, size: 10, shape: 'circle', mirror: false, frameColor: '' })
   })
 }
 

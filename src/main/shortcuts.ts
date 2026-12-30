@@ -11,38 +11,58 @@ let status: Record<ShortcutAction, boolean> = {
   toggleToolbar: false
 }
 let suspended = false
-let lastSettings: Settings | null = null
+let recording = false
+let current: Settings | null = null
 let handler: (action: ShortcutAction) => void = () => {}
+
+/**
+ * A global shortcut takes the keys away from every other app (Ctrl+Shift+S is "Save as" in
+ * many of them). So only starting a recording is held all the time; the rest are taken
+ * while recording and given back afterwards.
+ */
+const ALWAYS: ShortcutAction[] = ['toggleRecord']
 
 export function setShortcutHandler(fn: (action: ShortcutAction) => void): void {
   handler = fn
 }
 
-export function registerShortcuts(settings: Settings): Record<ShortcutAction, boolean> {
-  lastSettings = settings
+function apply(): void {
   globalShortcut.unregisterAll()
-  const next = { ...status }
-  for (const [action, acc] of Object.entries(settings.shortcuts) as Array<[ShortcutAction, string]>) {
-    next[action] = false
-    if (suspended || !acc) continue
+  if (!current || suspended) return
+  for (const [action, acc] of Object.entries(current.shortcuts) as Array<[ShortcutAction, string]>) {
+    status[action] = false
+    if (!acc) continue
     try {
-      next[action] = globalShortcut.register(acc, () => handler(action))
-      if (!next[action]) log('warn', `shortcut ${acc} is already used by another app`)
+      status[action] = globalShortcut.register(acc, () => handler(action))
+      if (!status[action]) log('warn', `shortcut ${acc} is already used by another app`)
+      // Registering it for a moment shows whether another app has it; then let go again.
+      else if (!recording && !ALWAYS.includes(action)) globalShortcut.unregister(acc)
     } catch (err) {
       log('warn', `invalid shortcut ${acc}: ${String(err)}`)
     }
   }
-  status = next
-  return status
 }
 
+export function registerShortcuts(settings: Settings): void {
+  current = settings
+  apply()
+}
+
+/** Takes or releases the shortcuts that are only useful during a recording. */
+export function setShortcutsRecording(value: boolean): void {
+  if (value === recording) return
+  recording = value
+  apply()
+}
+
+/** False for a shortcut that another app is using. */
 export function shortcutStatus(): Record<ShortcutAction, boolean> {
-  return status
+  return { ...status }
 }
 
 /** Temporarily releases all shortcuts so the Settings screen can record a new key combination. */
 export function suspendShortcuts(value: boolean): void {
+  if (value === suspended) return
   suspended = value
-  if (value) globalShortcut.unregisterAll()
-  else if (lastSettings) registerShortcuts(lastSettings)
+  apply()
 }

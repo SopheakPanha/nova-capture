@@ -128,7 +128,7 @@ export function LevelBars({ level, count = 5, color, height = 22 }: { level: num
   )
 }
 
-export function Dialog({ labelledBy, children, onClose, wide }: { labelledBy: string; children: ReactNode; onClose?: () => void; wide?: boolean }): ReactElement {
+export function Dialog({ labelledBy, children, onClose, wide }: { labelledBy: string; children: ReactNode; onClose?: () => void; wide?: boolean | 'medium' }): ReactElement {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
@@ -145,7 +145,7 @@ export function Dialog({ labelledBy, children, onClose, wide }: { labelledBy: st
   }, [onClose])
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div ref={ref} className={wide ? 'dialog wide' : 'dialog'} role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
+      <div ref={ref} className={wide ? `dialog ${wide === true ? 'wide' : wide}` : 'dialog'} role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
         {children}
       </div>
     </div>

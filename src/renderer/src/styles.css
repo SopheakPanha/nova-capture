@@ -261,5 +261,57 @@ kbd { font-family: inherit; }
 .folder-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 20px 40px 0; padding: 12px 16px; border-radius: 14px; background: rgba(245, 181, 68, 0.08); border: 1px solid rgba(245, 181, 68, 0.3); font-size: 13px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
 .folder-banner b { color: var(--amber-text); font-weight: 600; }
 
+.dialog.medium { width: min(560px, calc(100vw - 32px)); }
 .dialog.wide { width: min(820px, calc(100vw - 48px)); max-width: none; }
 .licenses { max-height: min(56vh, 520px); overflow: auto; margin: 0; padding: 14px; border-radius: 10px; background: var(--field); border: 1px solid var(--line); font: 12px/1.55 ui-monospace, Consolas, monospace; color: var(--text-2); white-space: pre-wrap; user-select: text; }
+
+/* ---------- Microphone and camera access ---------- */
+.access-row { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 12px; background: var(--well); border: 1px solid var(--line); }
+.access-row .btn, .access-row .status { flex-shrink: 0; }
+.access-icon { flex-shrink: 0; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: rgba(22, 119, 255, 0.14); color: #6fb1ff; }
+.access-icon.ok { background: rgba(47, 209, 139, 0.12); color: var(--green); }
+.access-icon.blocked, .access-icon.problem { background: rgba(245, 181, 68, 0.12); color: var(--amber); }
+
+/* ---------- Webcam frame color ---------- */
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatch { position: relative; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.28); cursor: pointer; overflow: hidden; }
+.swatch:hover { transform: scale(1.12); }
+.swatch[aria-pressed='true'], .swatch.on { box-shadow: 0 0 0 2px var(--bg-2), 0 0 0 4px #fff; }
+.swatch.none { background: linear-gradient(135deg, var(--field) 0 46%, var(--red-2) 46% 54%, var(--field) 54%); }
+.swatch.custom { background: conic-gradient(#ff5468, #f5b544, #2fd18b, #38cfff, #7b61ff, #ff5c9a, #ff5468); }
+.swatch.custom input { position: absolute; inset: -8px; width: 200%; height: 200%; opacity: 0; cursor: pointer; }
+.swatch.custom:focus-within { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+/* ---------- Tutorial ---------- */
+/* Only the dark parts and the card catch clicks, so the highlighted control can be used. */
+.tour { position: fixed; inset: 0; z-index: 80; pointer-events: none; }
+.tour-block, .tour-card { pointer-events: auto; }
+.tour-block { position: absolute; background: rgba(4, 8, 18, 0.72); }
+.tour-hole { position: absolute; border-radius: 14px; box-shadow: 0 0 0 2px var(--cyan); }
+.tour-card {
+  position: absolute; padding: 18px 20px 16px; border-radius: 16px; background: #13213c; border: 1px solid var(--line-3);
+  box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.9); display: flex; flex-direction: column; gap: 10px;
+}
+.tour-card h2 { font-size: 17px; font-weight: 600; }
+.tour-body { display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.tour-body ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.tour-body .small { font-size: 12px; color: var(--muted); }
+.tour-foot { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+
+/* ---------- Library: the whole card opens the video ---------- */
+.lib-card, .lib-row { cursor: pointer; }
+
+/* ---------- Editor timeline ---------- */
+.tl-sep { width: 1px; height: 22px; margin: 0 6px; background: rgba(140, 175, 255, 0.16); }
+.clip { position: absolute; top: 2px; bottom: 2px; border-radius: 8px; cursor: pointer; touch-action: none; }
+.clip-inner { position: absolute; top: 0; bottom: 0; border-radius: 8px; overflow: hidden; }
+.clip::after { content: ''; position: absolute; inset: 0; border-radius: 8px; box-shadow: 0 0 0 1px rgba(140, 175, 255, 0.28) inset; pointer-events: none; }
+.clip:hover::after { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55) inset; }
+.clip.on::after { box-shadow: 0 0 0 2px #fff inset; }
+.clip.moving { opacity: 0.88; cursor: grabbing; filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.7)); }
+.clip-edge { position: absolute; top: 0; bottom: 0; width: 10px; cursor: ew-resize; touch-action: none; z-index: 1; }
+.clip-edge.left { left: 0; border-radius: 8px 0 0 8px; }
+.clip-edge.right { right: 0; border-radius: 0 8px 8px 0; }
+.clip.on .clip-edge { background: #fff; }
+.clip.on .clip-edge::after { content: ''; position: absolute; left: 4px; top: 50%; width: 2px; height: 20px; margin-top: -10px; border-radius: 2px; background: #0b1426; }
+.clip-drop { position: absolute; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--cyan); z-index: 5; box-shadow: 0 0 12px var(--cyan); }

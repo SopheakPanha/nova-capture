@@ -110,6 +110,13 @@ describe('saving', () => {
     expect(settings.resetSettings()).toEqual(settings.defaultSettings())
     expect(onDisk()).toEqual(settings.defaultSettings())
   })
+
+  test('reset keeps the save folder, so recordings stay in the Library', () => {
+    settings.updateSettings({ output: { folder: '/tmp/my videos', quality: 'max' }, webcam: { frameColor: '#FF0000' } })
+    const s = settings.resetSettings()
+    expect(s.output).toMatchObject({ folder: '/tmp/my videos', quality: 'high' })
+    expect(s.webcam.frameColor).toBe('#38CFFF')
+  })
 })
 
 test('new users start with the webcam off and the microphone on', () => {
